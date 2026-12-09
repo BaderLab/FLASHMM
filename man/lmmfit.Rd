@@ -14,6 +14,7 @@ lmmfit(
   theta0 = NULL,
   max.iter = 50,
   epsilon = 1e-05,
+  LBfactor = 0.1,
   output.cov = TRUE,
   output.FIM = FALSE,
   output.RE = FALSE,
@@ -22,31 +23,33 @@ lmmfit(
 )
 }
 \arguments{
-\item{Y}{a features-by-samples matrix of responses. For single-cell RNA sequencing (scRNA-seq) data, Y is a genes-by-cells gene expression matrix, whose entries can be raw counts, log-transformed values, or normalized values. If Y is a matrix of raw counts, it will be log-transformed as log2(1 + Y) for differential expression analysis.}
+\item{Y}{a vector or features-by-samples matrix, \eqn{[Y_1, \ldots, Y_m]^T}, of responses. For single-cell RNA sequencing (scRNA-seq) data, Y is a genes-by-cells gene expression matrix, whose entries can be log-transformed values or normalized values.}
 
 \item{X}{a design matrix for fixed effects, with rows corresponding to the columns of Y.}
 
-\item{Z}{[Z1, ..., Zk] is a design matrix for k random components (factors), with rows corresponding to the columns of Y.}
+\item{Z}{a design matrix, \eqn{[Z_1, \ldots, Z_k]}, for \eqn{k} random-effects components (factors), with rows corresponding to the columns of Y.}
 
-\item{d}{(d1,...,dk), where di = ncol(Zi), the number of columns in Zi. sum(d) = ncol(Z), the number of columns in Z. For the model with only one random component, d = ncol(Z).}
+\item{d}{\eqn{(d_1, \ldots,d_k)}, where \eqn{d_i = ncol(Z_i)}, the number of columns in \eqn{Z_i}. sum(d) = ncol(Z). For the model with only one random component, d = ncol(Z).}
 
 \item{method}{a character string, either "REML" or "ML". Defaults to "REML". If ‘REML’, the model is fit using REML; otherwise, using ML.}
 
 \item{nBlocks}{the number of blocks into which large datasets are subdivided to reduce memory usage when computing summary statistics. The default value, nBlocks = ceiling((ncol(Y)*1e-08)*nrow(Y)), may not be adequate. If encountering the error: vector memory limit reached, you should increase the nBlocks value to avoid the issue.}
 
-\item{theta0}{a vector of initial values of the variance components, (s1, ...,sk, s_(k+1)), si = sigma_i^2, the i-th variance component. s_(k+1) = sigma^2, the variance component of model residual error.}
+\item{theta0}{a vector of initial values of the variance components, \eqn{(\theta_1, \ldots, \theta_k, \theta_0)}, where \eqn{\theta_i = \sigma_i^2}, the \eqn{i}-th variance component. \eqn{\theta_0 = \sigma^2}, the variance component of residual error.}
 
 \item{max.iter}{the maximal number of iterations for the iterative algorithm.}
 
 \item{epsilon}{positive convergence tolerance. If the absolute value of the first partial derivative of log likelihood is less than epsilon, the iterations converge.}
 
+\item{LBfactor}{a number less than one, used for determining if the model is refitted using constraints when the model is improperly fitted, see details below. If LBfactor = 0 or < 0, the model is not refitted, otherwise, refitted with constraints. 0 < LBfactor < 1 recommended. LBfactor = 0.1 by default.}
+
 \item{output.cov}{a logical scalar. If TRUE, output an array of the covariance matrices for the estimated coefficients, cov.beta.}
 
-\item{output.FIM}{a logical scalar. If TRUE, output an array of the Fisher information matrices (FIM) for fixed effects, FIM.beta[,,i] = \eqn{X^T(Cov(Y[i,])^{-1}X} for the i-th feature, and variance components, FIM.theta[,,i] = \eqn{Var(\partial(logL_i)/\partial(theta)) = - E[\partial^2(logL_i)/{\partial(theta)\partial(theta^T)}]} for the i-th feature.}
+\item{output.FIM}{a logical scalar. If TRUE, output an array of the Fisher information matrices (FIM) for fixed effects (beta) and variance components (theta).}
 
 \item{output.RE}{a logical scalar. If TRUE, output the best linear unbiased prediction (BLUP) of the random effects.}
 
-\item{output.SS}{a logical scalar. If TURE, output list(XX, XY, ZX, ZY, ZZ, Ynorm, n), a list of the summary-level data (summary statistics), defined by XX=t(X)\%*\%X, XY=t(Y\%*\%X), ZX=t(Z)\%*\%X, ZY=t(Z)\%*\%Y, ZZ=t(Z)\%*\%Z, Ynorm=rowSums(Y*Y), and n=nrow(X), which can also be computed using the sslmm function.}
+\item{output.SS}{a logical scalar. If TURE, output list(XX, XY, ZX, ZY, ZZ, Ynorm, n), the summary-level data (summary statistics), which can be computed using the \code{\link{computeSS}} function.}
 
 \item{verbose}{a logical scalar. If TRUE, print the number of features for which LMM fitting did not converge (abs(dlogL) > epsilon).}
 }
@@ -65,13 +68,27 @@ A list containing the following components:
    \item{cov}{a array of covariance matrices of the estimated coefficients (fixed effects).}
    \item{theta}{a matrix of the estimated variance components, each column corresponds to a feature and each row one variance component. The last row is the variance component of the residual error.}
    \item{se.theta}{standard errors of the estimated theta.}
-  \item{FIM.beta}{the Fisher information matrices (FIM) for fixed effects.}
-  \item{FIM.theta}{the Fisher information matrices (FIM) for variance components.}
+   \item{thetaRE}{thetaRE = theta[1:k, ], the variance components of random effects (RE).}
+   \item{thetaRes}{thetaRes = theta[k+1, ], the residual variance component.}
+   \item{varRatioLB}{a lower bound of the variance ratios, \eqn{\theta_i/\theta_0}, equals to \eqn{-1/\lambda_{max}} where \eqn{\lambda_{max}} is the largest singular value of \eqn{Z^TZ}.}
+   \item{notconverge}{a vector indicating whether the LMM is convergent or not.}
+   \item{improperLMM}{a vector indicating whether the LMM is properly defined or not. If FALSE, the LMM is improperly defined because the covariance matrix (Fisher information matrix) is not positive-definite when the model is fitted with unconstraints.}
+  \item{FIM.beta}{the Fisher information matrices (FIM) for fixed effects, FIM.beta[,,i] = \eqn{X^T(Cov(Y_i)^{-1}X} for the \eqn{i}-th feature.}
+  \item{FIM.theta}{the Fisher information matrices (FIM) for variance components, FIM.theta[,,i] = \eqn{Var(\partial(logL_i)/\partial(\theta)) = - E[\partial^2(logL_i)/{\partial\theta\partial\theta^T}]} for the \eqn{i}-th feature}
    \item{RE}{a matrix of the best linear unbiased prediction (BLUP) of random effects.}
-   \item{summary_data}{a list of the summary-level data (summary statistics).}
+   \item{summarydata}{a list of the summary-level data (summary statistics).}
 }
 \description{
-lmmfit, a wrapper function of lmm, fits linear mixed-effects models (LMM) by sample-level data. The LMM parameters are estimated by either restricted maximum likelihood (REML) or maximum likelihood (ML) method with Fisher scoring (FS) gradient descent algorithm.
+lmmfit, a wrapper function of lmm, fits linear mixed-effects models (LMM) by sample-level data. The LMM parameters are estimated by either restricted maximum likelihood (REML) or maximum likelihood (ML) method with Fisher scoring algorithm.
+}
+\details{
+#' The parameters of variance components are estimated by Fisher scoring algorithm. Negative values are allowed for the parameters.
+A negative lower bound of the variance ratios \eqn{\theta_i/\theta_0} (the ratios of variance components of the randome effects to the variance of the residual), is given by \eqn{\text{varRatioLB} = -1/\lambda_{max}} where \eqn{\lambda_{max}} is the largest singular value of \eqn{Z^TZ}. When \eqn{\theta_i/\theta_0 > -1/\lambda_{max}}, the covariance matrix of the observed responses is well-defined (positive definite).
+The lower bound is necessary and sufficient for LMM with one random-effects component such that the LMM is well-defined.
+
+When the LMM is improperly defined (the Fisher information matrix is not positive-definite) or LMM fitting doesn't converge with \eqn{\theta_i/\theta_0 < \text{varRatioLB}}, the negative lower bound,
+if LBfactor > 0, the model will be refitted with constraints \eqn{\theta_i/\theta_0 > \text{varRatioLB}\times\text{LBfactor}}.
+Otherwise, if LBfactor = 0 or < 0, the model will not be refitted.
 }
 \examples{
 #Generate data: X, Y, and Z.
