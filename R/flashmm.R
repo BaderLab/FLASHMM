@@ -10,7 +10,7 @@
 #' @param random a one-sided formula specifying a model with a single random-effects component or a list of one-sided formulas specifying multiple random-effects components, used to create the random-effects design matrix.
 #' @param is.counts a logical scalar indicating whether the response matrix contains raw counts or processed values (e.g., log-transformed or normalized).
 #' FALSE by default. If TRUE, the response matrix contains raw counts and will be log-transformed as log2(1 + Y).
-#' @param method a character string, either "REML" or "ML". Defaults to "REML". If ‘REML’, the model is fit using REML; otherwise, using ML.
+#' @param method a character string, either "REML" or "ML". Defaults to "REML". If "REML", the model is fit using REML; otherwise, using ML.
 #' @param nBlocks the number of blocks into which large datasets are subdivided to reduce memory usage when computing summary statistics. The default value, nBlocks = ceiling((ncol(Y)*1e-08)*nrow(Y)), may not be adequate. If encountering the error: vector memory limit reached, you should increase the nBlocks value to avoid the issue.
 #' @param theta0 a vector of initial values of the variance components, \eqn{(\theta_1, \ldots, \theta_k, \theta_0)},
 #' where \eqn{\theta_i = \sigma_i^2}, the \eqn{i}-th variance component. \eqn{\theta_0 = \sigma^2}, the variance component of residual error.
@@ -43,7 +43,7 @@
 #'    \item{notconverge}{a vector indicating whether the LMM is convergent or not.}
 #'    \item{improperLMM}{a vector indicating whether the LMM is properly defined or not. If FALSE, the LMM is improperly defined because the covariance matrix (Fisher information matrix) is not positive-definite when the model is fitted with unconstraints.}
 #'	  \item{FIM.beta}{the Fisher information matrices (FIM) for fixed effects, FIM.beta[,,i] = \eqn{X^T(Cov(Y_i)^{-1}X} for the \eqn{i}-th feature.}
-#'	  \item{FIM.theta}{the Fisher information matrices (FIM) for variance components, FIM.theta[,,i] = \eqn{Var(\partial(logL_i)/\partial(\theta)) = - E[\partial^2(logL_i)/{\partial\theta\partial\theta^T}]} for the \eqn{i}-th feature}
+#'	  \item{FIM.theta}{the Fisher information matrices (FIM) for variance components, FIM.theta[,,i] = \eqn{Var(\partial(logL_i)/\partial\theta) = - E[\partial^2(logL_i)/{\partial\theta\partial\theta^T}]} for the \eqn{i}-th feature}
 #'    \item{RE}{a matrix of the best linear unbiased prediction (BLUP) of random effects.}
 #'    \item{summarydata}{a list of the summary-level data (summary statistics).}
 #'

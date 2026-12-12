@@ -31,7 +31,7 @@ lmmfit(
 
 \item{d}{\eqn{(d_1, \ldots,d_k)}, where \eqn{d_i = ncol(Z_i)}, the number of columns in \eqn{Z_i}. sum(d) = ncol(Z). For the model with only one random component, d = ncol(Z).}
 
-\item{method}{a character string, either "REML" or "ML". Defaults to "REML". If ‘REML’, the model is fit using REML; otherwise, using ML.}
+\item{method}{a character string, either "REML" or "ML". Defaults to "REML". If "REML", the model is fit using REML; otherwise, using ML.}
 
 \item{nBlocks}{the number of blocks into which large datasets are subdivided to reduce memory usage when computing summary statistics. The default value, nBlocks = ceiling((ncol(Y)*1e-08)*nrow(Y)), may not be adequate. If encountering the error: vector memory limit reached, you should increase the nBlocks value to avoid the issue.}
 
@@ -74,7 +74,7 @@ A list containing the following components:
    \item{notconverge}{a vector indicating whether the LMM is convergent or not.}
    \item{improperLMM}{a vector indicating whether the LMM is properly defined or not. If FALSE, the LMM is improperly defined because the covariance matrix (Fisher information matrix) is not positive-definite when the model is fitted with unconstraints.}
   \item{FIM.beta}{the Fisher information matrices (FIM) for fixed effects, FIM.beta[,,i] = \eqn{X^T(Cov(Y_i)^{-1}X} for the \eqn{i}-th feature.}
-  \item{FIM.theta}{the Fisher information matrices (FIM) for variance components, FIM.theta[,,i] = \eqn{Var(\partial(logL_i)/\partial(\theta)) = - E[\partial^2(logL_i)/{\partial\theta\partial\theta^T}]} for the \eqn{i}-th feature}
+  \item{FIM.theta}{the Fisher information matrices (FIM) for variance components, FIM.theta[,,i] = \eqn{Var(\partial(logL_i)/\partial\theta) = - E[\partial^2(logL_i)/{\partial\theta\partial\theta^T}]} for the \eqn{i}-th feature}
    \item{RE}{a matrix of the best linear unbiased prediction (BLUP) of random effects.}
    \item{summarydata}{a list of the summary-level data (summary statistics).}
 }
@@ -82,7 +82,7 @@ A list containing the following components:
 lmmfit, a wrapper function of lmm, fits linear mixed-effects models (LMM) by sample-level data. The LMM parameters are estimated by either restricted maximum likelihood (REML) or maximum likelihood (ML) method with Fisher scoring algorithm.
 }
 \details{
-#' The parameters of variance components are estimated by Fisher scoring algorithm. Negative values are allowed for the parameters.
+The parameters of variance components are estimated by Fisher scoring algorithm. Negative values are allowed for the parameters.
 A negative lower bound of the variance ratios \eqn{\theta_i/\theta_0} (the ratios of variance components of the randome effects to the variance of the residual), is given by \eqn{\text{varRatioLB} = -1/\lambda_{max}} where \eqn{\lambda_{max}} is the largest singular value of \eqn{Z^TZ}. When \eqn{\theta_i/\theta_0 > -1/\lambda_{max}}, the covariance matrix of the observed responses is well-defined (positive definite).
 The lower bound is necessary and sufficient for LMM with one random-effects component such that the LMM is well-defined.
 

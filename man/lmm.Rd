@@ -45,7 +45,7 @@ lmm(
 
 \item{summarydata}{the summary-level data, list(XX, XY, ZX, ZY, ZZ, Ynorm, n), which can be computed using the \code{\link{computeSS}} function. The summary-level data can be returned by setting output.SS=TRUE.}
 
-\item{method}{a character string, either "REML" or "ML". Defaults to "REML". If ‘REML’, the model is fit using REML; otherwise, using ML.}
+\item{method}{a character string, either "REML" or "ML". Defaults to "REML". If "REML", the model is fit using REML; otherwise, using ML.}
 
 \item{theta0}{a vector of initial values of the variance components, \eqn{(\theta_1, \ldots, \theta_k, \theta_0)}, where \eqn{\theta_i = \sigma_i^2}, the \eqn{i}-th variance component. \eqn{\theta_0 = \sigma^2}, the variance component of residual error.}
 
@@ -86,7 +86,7 @@ A list containing the following components:
    \item{notconverge}{a vector indicating whether the LMM is convergent or not.}
    \item{improperLMM}{a vector indicating whether the LMM is properly defined or not. If FALSE, the LMM is improperly defined because the covariance matrix (Fisher information matrix) is not positive-definite when the model is fitted with unconstraints.}
   \item{FIM.beta}{the Fisher information matrices (FIM) for fixed effects, FIM.beta[,,i]=\eqn{X^T(Cov(Y_i)^{-1}X} for the \eqn{i}-th feature.}
-  \item{FIM.theta}{the Fisher information matrices (FIM) for variance components, FIM.theta[,,i]=\eqn{Var(\partial(logL_i)/\partial(\theta)) = - E[\partial^2(logL_i)/{\partial\theta\partial\theta^T}]} for the \eqn{i}-th feature}
+  \item{FIM.theta}{the Fisher information matrices (FIM) for variance components, FIM.theta[,,i]=\eqn{Var(\partial(logL_i)/\partial\theta) = - E[\partial^2(logL_i)/{\partial\theta\partial\theta^T}]} for the \eqn{i}-th feature}
    \item{RE}{a matrix of the best linear unbiased prediction (BLUP) of random effects.}
    \item{summarydata}{a list of the summary-level data (summary statistics).}
 }
