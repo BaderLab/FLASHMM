@@ -127,8 +127,6 @@ if (inherits(XXinv, "try-error")) {
 	stop("XX is not positive-definite or X is not full column rank.")
 	}
 
-##zrz:= Z^TRZ, zry:= Z^TRy, yry:= [y^TRy],
-##where R = I_n - X(X^TX)^{-1}X^T.
 xxz <- XXinv%*%t(ZX)
 zrz <- ZZ - ZX%*%(XXinv%*%t(ZX))
 zry <- ZY - ZX%*%(XXinv%*%XY)
@@ -170,8 +168,6 @@ if (output.RE){
 improperLMM <- rep(NA, ncol(XY))
 names(improperLMM) <- colnames(XY)
 
-#for (jy in 1:ncol(ZY)) {
-##If Ynorm[j] = 0, the feature j has only zero counts.
 ##s: sigma square or theta
 for (jy in which(Ynorm > 0)) {
 	if (is.null(theta0)) {
@@ -181,24 +177,12 @@ for (jy in which(Ynorm > 0)) {
 	##unbounded
 	vest <- varest(ZZres, zrz, zryj = zry[, jy], yryj = yry[jy], n = n, d = d, s = s, pres = pres, LB = -Inf, max.iter = max.iter, epsilon = epsilon)
 	niter[jy] <- vest$iter
-	#improperLMM[jy] <- any(eigen(vest$FIM)$values < 5e-16)
 	improperLMM[jy] <- any(eigen(vest$FIM)$values < 1e-12)
 
 	##bounded
 	##Refit the improper model that is misspecified, fails to converge,
-	##or hits a boundary/singular fit, using constraints.
-	##If FIM is not positive-definite,
-	##if (any(eigen(vest$FIM)$values < 0))
-	##If fitting LMM doesn't converge,
-	##If the variance component ratios between random effects and residuals
-	##is less than or equal to varRatioLB,
-	##re-estimate the variances using a negative lower bound (LB), varRatioLB*LBfactor.
 	##Note that, if all ratios > varRatioLB, FIM is positive-definite.
 	LB <- varRatioLB
-	#condit <- improperLMM[jy]
-	#condit <- improperLMM[jy] || any(vest$sr <= LB*LBfactor)
-	#condit <- any(vest$sr <= LB*LBfactor)
-	#condit <- (improperLMM[jy]) | (any(vest$sr <= LB))
 	condit <- (improperLMM[jy]) | (any(vest$sr <= LB) && any(abs(vest$dl) > epsilon))
 
 	if (condit && (LBfactor > 1e-8)){
@@ -219,14 +203,6 @@ logdet <- vest$logdetM0
 loglike[jy] <- -(n-pres)*(1+log(2*pi*s[k+1]))/2 + logdet/2
 if (output.FIM) FIMtheta[,,jy] <- vest$FIM
 
-#if (max(abs(dl)) > epsilon) {
-#	warningText <- paste0("The first derivatives of log likelihood for Y", jy)
-#	dlText <- paste0(ifelse(abs(dl) > 1e-3,
-#	round(dl, 4), format(dl, digits = 3, scientific = TRUE)), collapse = ", ")
-#	warning(paste0(warningText, ": ", dlText, ", doesn't reach epsilon ", epsilon))
-#	}
-#
-
 ##beta = (X^TV^{-1}X)^{-1}(X^TV^{-1}y)
 ##xvx:= (X^TV^{-1}X)^{-1} = [X^TX - (X^TZ)M0D(Z^TX)]^{-1}
 ##Use Sherman-Morrison-Woodbury formula if p >> q:
@@ -239,22 +215,16 @@ if (output.FIM) FIMtheta[,,jy] <- vest$FIM
 DZZ1 <- sweep(ZZ, 1, STATS = rep(sr, times = d), FUN = "*") + diag(sum(d))
 M <- try(solve(DZZ1), silent = TRUE)
 if (inherits(M, "try-error")) M <- ginv(DZZ1)
-#qrM0 <- qr(M)
-#logdet <- sum(log(abs(diag(qrM0$qr))))
-##
 ##M0*D
 M <- sweep(M, 2, STATS = rep(sr, times = d), FUN = "*")
 ##Use Sherman-Morrison-Woodbury formula if p >> q
 ##xvx <- XXinv + xxz%*%(ginv(diag(sum(d)) - M%*%(ZX%*%xxz))%*%(M%*%t(xxz)))
 xvx <- XX - t(ZX)%*%M%*%ZX
 if (output.FIM) FIMbeta[,,jy] <- (xvx + t(xvx))/(2*s[k+1])
-#xvx <- ginv(XX - t(ZX)%*%M%*%ZX)
 xvx <- ginv(xvx)
-#if (all(diag(as.matrix(xvx)) >= 0))
-	xvy <- XY[, jy] - t(ZX)%*%(M%*%ZY[, jy])
+xvy <- XY[, jy] - t(ZX)%*%(M%*%ZY[, jy])
 	b <- xvx%*%xvy
 	covbj <- (xvx + t(xvx))*(s[k+1]/2)
-	#if (output.cov) covbeta[,,jy] <- (xvx + t(xvx))*(s[k+1]/2)
 	if (output.cov) covbeta[,,jy] <- covbj
 	if (output.RE) RE[, jy] <- M%*%(ZY[, jy] - ZX%*%b)
 	theta[, jy] <- s
@@ -268,21 +238,9 @@ xvx <- ginv(xvx)
 tval <- beta/sebeta
 pval <- 2 * pt(-abs(tval), df = n-p)
 
-#improperLMM <- (theta[1:k,,drop = FALSE]/rep(theta[k+1, ], each = k) <= varRatioLB)
-#improperLMM <- apply(improperLMM, 2, any)
-#notconverge <- which(colSums(abs(dlogL) > epsilon) > 0)
 notconverge <- apply(abs(dlogL) > epsilon, 2, any)
 
 if (verbose) {
-	#warningText <- paste0("The first derivatives of log likelihood for Y", jy)
-	#dlText <- paste0(ifelse(abs(dl) > 1e-3,
-	#round(dl, 4), format(dl, digits = 3, scientific = TRUE)), collapse = ", ")
-	#
-	#dlrange <- range(apply(abs(dlogL[, notconverge, drop = FALSE]), 2, max))
-	#dltext <- " features (the rows of Y)
-	#for which fitting LMM doesn't converge, i.e., abs(dlogL), "
-	#warning(paste0(length(notconverge), dltext,
-	#dlrange[1], " ~ ", dlrange[2], ", > epsilon ", epsilon))
 	dltext <- " feature(s) for which LMM fitting does not converge with abs(dlogL) > "
 	if (sum(notconverge) > 0){
 		message(paste0("LMM fitting failed to converge after ", max(niter), " interations for ",
@@ -335,7 +293,6 @@ varest <- function(ZZres, zrz, zryj, yryj, n, d, s, pres, LB = -Inf, max.iter = 
 k <- length(d)
 sr <- s[1:k]/s[k+1]
 
-#M <- solve(sweep(zrz, 1, STATS = rep(sr, times = d), FUN = "*") + diag(sum(d)))
 mvar <- sweep(zrz, 1, STATS = rep(sr, times = d), FUN = "*") + diag(sum(d))
 M <- try(solve(mvar), silent = TRUE)
 if (inherits(M, "try-error")) M <- ginv(mvar)
@@ -383,11 +340,6 @@ while ((max(abs(dl)) > epsilon)	& (iter < max.iter) & (step > step.tol)){
     dl[i] <-  (yR2y/s[k+1]^2 - (n - pres - sum(d) + sum(diag(M0)))/s[k+1])/2
 
     invFIM <- ginv(fs)
-    #s <- s + invFIM%*%dl
-
-    ##Reduce the step if s < LB, out of the range (the lower bound).
-    ##s <- s + step*direct, 0 < step <= 1
-    ##End loop if step <= step.tol
     direct <- invFIM%*%dl
     s0 <- s + direct
     sr0 <- s0[1:k]/s0[k+1]
@@ -396,12 +348,10 @@ while ((max(abs(dl)) > epsilon)	& (iter < max.iter) & (step > step.tol)){
     		dd <- direct[1:k] - LB*direct[k+1]
     		step <- -(s[1:k] - LB*s[k+1])/dd
     		step <- 0.9*min(1, step[dd < 0])
-    		#cat(paste0(iter, " iteration, step = ", step, "\n"))
     		s <- s + step*direct
     } else s <- s0
 
     sr <- s[1:k]/s[k+1]
-    #M <- solve(sweep(zrz, 1, STATS = rep(sr, times = d), FUN = "*") + diag(sum(d)))
     mvar <- sweep(zrz, 1, STATS = rep(sr, times = d), FUN = "*") + diag(sum(d))
 	M <- try(solve(mvar), silent = TRUE)
 	if (inherits(M, "try-error")) M <- ginv(mvar)
@@ -424,7 +374,6 @@ MD <- sweep(M, 2, STATS = rep(sr, times = d), FUN = "*")
 s[k+1] <- (yryj - sum(zryj*(MD%*%zryj)))/(n - pres)
 s[1:k] <- sr*s[k+1]
 
-#sr <- s[1:k]/s[k+1]
 ##update fs (not dl) using new s.
     fs <- matrix(NA, k+1, k+1)
 
@@ -435,7 +384,6 @@ s[1:k] <- sr*s[k+1]
     mi <- 0
     for (i in 1:k){
     	ik <- (mi+1):(mi+d[i])
-    	#dl[i] <- (sum((yRZ[ik])^2)/s[k+1]^2 - sum(diag(ZVZ[ik, ik, drop = FALSE]))/s[k+1])/2
     	mj <- 0
     	for (j in 1:i){
     		ji <- (mj+1):(mj+d[j])
@@ -452,7 +400,6 @@ s[1:k] <- sr*s[k+1]
     i <- k+1
     fs[i, i] <- (n - pres - sum(d) + sum(t(M0)*M0))/s[k+1]^2/2
     yR2y <- yryj - sum(((t(M) + diag(sum(d)))%*%zryj)*(M%*%(rep(sr, times = d)*zryj)))
-    #dl[i] <-  (yR2y/s[k+1]^2 - (n - pres - sum(d) + sum(diag(M0)))/s[k+1])/2
 
 invFIM <- ginv(fs)
 
@@ -463,7 +410,3 @@ logdetM0 <- sum(log(abs(diag(qrM0$qr))))
 list(s = c(s), sr = sr, dl = dl, iter = iter, invFIM = invFIM, FIM = fs, logdetM0 = logdetM0)
 }
 
-
-##########
-##steepest ascent (gradient ascent)
-##########

@@ -312,8 +312,6 @@ for (jy in 1:ncol(ZY)){
     yR2y <- yryj - sum(((t(M) + diag(sum(d)))%*%zryj)*(M%*%(rep(sr, times = d)*zryj)))
     dl[i] <-  (yR2y/s[k+1]^2 - (n - pres - sum(d) + sum(diag(M0)))/s[k+1])/2
 
-    #FIMtheta[,,jy] <- fs
-    #scoretheta[, jy] <- dl
     FIMtheta <- fs
     scoretheta <- dl
 
@@ -328,11 +326,9 @@ for (jy in 1:ncol(ZY)){
 	if (inherits(M, "try-error")) M <- ginv(DZZ1)
 	##M0*D
 	M <- sweep(M, 2, STATS = rep(sr, times = d), FUN = "*")
-	##xvx <- XXinv + xxz%*%(ginv(diag(sum(d)) - M%*%(ZX%*%xxz))%*%(M%*%t(xxz)))
 	xvx <- XX - t(ZX)%*%M%*%ZX
 	FIMbeta <- (xvx + t(xvx))/(2*s[k+1])
 	xvy <- XY[, jy] - t(ZX)%*%(M%*%ZY[, jy])
-	#scorebeta <- xvy - xvx%*%beta[, jy]
 	scorebeta <- (xvy - xvx%*%beta[, jy])/s[k+1]
 
 	st <- st + t(scorebeta)%*%ginv(FIMbeta)%*%scorebeta

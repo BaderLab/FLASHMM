@@ -106,7 +106,6 @@ waldtest <- function(fit, index.beta = NULL, index.theta = NULL, contrast.beta =
 	if (is.null(contrast.theta)){
 		if (!is.null(index.theta)){
 			stopifnot(max(index.theta) <= k)
-			#contrast.theta <- diag(k)
 			contrast.theta <- diag(k+1)
 			colnames(contrast.theta) <- rownames(fit$theta)
 			contrast.theta <- contrast.theta[, index.theta, drop = FALSE]
@@ -140,8 +139,6 @@ waldtest <- function(fit, index.beta = NULL, index.theta = NULL, contrast.beta =
 	if (!is.null(A)){
 	if (is.null(H0)) H0 <- numeric(ncol(A))
 	for (i in 1:length(wtheta)){
-		#s <- t(A)%*%fit$theta[1:k, i] - H0
-		#V <- t(A)%*%ginv(fit$FIM.theta[1:k, 1:k, i])%*%A
 		s <- t(A)%*%fit$theta[, i] - H0
 		V <- t(A)%*%ginv(fit$FIM.theta[,, i])%*%A
 		wtheta[i] <- t(s)%*%ginv(V)%*%s
