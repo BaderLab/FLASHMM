@@ -1,16 +1,6 @@
 #' Score Test
 #'
 #' @description Score test for testing a subset of fixed effects (beta) and/or variance components of random effects (theta).
-#' Given fixed effects, \eqn{\beta}, and variance components, \eqn{\theta}, compute
-#' score, \eqn{u=[\partial(logL)/\partial\beta, \partial(logL)/\partial\theta]}, and
-#' Fisher information matrix (FIM),
-#' \deqn{V=
-#' \begin{bmatrix}
-#' Var(\partial logL/\partial\beta) & \mathbf{0})\\
-#' \mathbf{0} & Var(\partial logL/\partial\theta)
-#' \end{bmatrix}
-#' }
-#' The score test statistic is defined by \eqn{u^TV^{-1}u}.
 #'
 #' @param Y a vector or features-by-samples matrix, \eqn{[Y_1, \ldots, Y_m]^T}, of responses.
 #' For single-cell RNA sequencing (scRNA-seq) data, Y is a genes-by-cells gene expression matrix.
@@ -56,6 +46,22 @@
 #' @import Matrix
 #'
 #' @seealso \code{\link{lmm}}, \code{\link{lmmfit}}, and \code{\link{flashmm}}
+#'
+#' @details
+#' Given fixed effects, \eqn{\beta}, and variance components, \eqn{\theta}, compute
+#' score,
+#' \deqn{u=
+#' \begin{bmatrix}
+#' \partial(logL)/\partial\beta\\
+#' \partial(logL)/\partial\theta
+#' \end{bmatrix}}
+#' and Fisher information matrix (FIM),
+#' \deqn{V=
+#' \begin{bmatrix}
+#' Var(\partial logL/\partial\beta) & \mathbf{0}\\
+#' \mathbf{0} & Var(\partial logL/\partial\theta)
+#' \end{bmatrix}}
+#' The score test statistic is given by \eqn{u^TV^{-1}u}.
 #'
 #' @examples
 #' #Generate data.

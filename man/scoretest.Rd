@@ -75,16 +75,22 @@ A list containing the following components:
 }
 \description{
 Score test for testing a subset of fixed effects (beta) and/or variance components of random effects (theta).
+}
+\details{
 Given fixed effects, \eqn{\beta}, and variance components, \eqn{\theta}, compute
-score, \eqn{u=[\partial(logL)/\partial\beta, \partial(logL)/\partial\theta]}, and
-Fisher information matrix (FIM),
+score,
+\deqn{u=
+\begin{bmatrix}
+\partial(logL)/\partial\beta\\
+\partial(logL)/\partial\theta
+\end{bmatrix}}
+and Fisher information matrix (FIM),
 \deqn{V=
 \begin{bmatrix}
-Var(\partial logL/\partial\beta) & \mathbf{0})\\
+Var(\partial logL/\partial\beta) & \mathbf{0}\\
 \mathbf{0} & Var(\partial logL/\partial\theta)
-\end{bmatrix}
-}
-The score test statistic is defined by \eqn{u^TV^{-1}u}.
+\end{bmatrix}}
+The score test statistic is given by \eqn{u^TV^{-1}u}.
 }
 \examples{
 #Generate data.
