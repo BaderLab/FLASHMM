@@ -72,19 +72,18 @@ $\sigma_1^2, \ldots, \sigma_k^2$ and `var0` for $\sigma_0^2$.
 
 **Variance components may be negative.** FLASHMM does not constrain
 $\theta_i = \sigma_i^2$ ($i = 1, \ldots, k$) to be non-negative; it only
-requires the covariance matrix $V$ to be positive definite. With one
-random-effects component, for example, this holds whenever
-$\sigma_1^2/\sigma_0^2 > -1/\lambda_{\max}$, where $\lambda_{\max}$ is
-the largest eigenvalue of $Z^\top Z$ (the lower bound is returned in
-`fit$varRatioLB`). A zero variance component is therefore an interior
-point of the parameter space, not a boundary point. Hypothesis tests of
-$H_0: \sigma_i^2 = 0$ then follow the standard asymptotic theory: the
-likelihood ratio, Wald and score statistics have the usual chi-square
-null distributions, with degrees of freedom equal to the number of
-variance components tested. No chi-square mixtures or simulation-based
-reference distributions are needed, which makes testing variance
-components simpler and more efficient, especially when thousands of
-responses are tested.
+requires the covariance matrix $V$ to be positive definite. This holds
+whenever $\theta_i/\theta_0 > -1/\lambda_{\max}$ for all $i$, where
+$\lambda_{\max}$ is the largest eigenvalue of $Z^\top Z$ (the lower
+bound is returned in `fit$varRatioLB`). A zero variance component is
+therefore an interior point of the parameter space, not a boundary
+point. Hypothesis tests of $H_0: \sigma_i^2 = 0$ then follow the
+standard asymptotic theory: the likelihood ratio, Wald and score
+statistics have the usual chi-square null distributions, with degrees of
+freedom equal to the number of variance components tested. No chi-square
+mixtures or simulation-based reference distributions are needed, which
+makes testing variance components simpler and more efficient, especially
+when thousands of responses are tested.
 
 ## Functions
 
