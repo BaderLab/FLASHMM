@@ -1,6 +1,9 @@
 #' Likelihood Ratio Test
 #'
-#' @description Likelihood ratio test (LRT) for testing a subset of fixed effects (beta) and/or variance components of random effects (theta). Note that likelihood ratio tests based on REML require the null and full models to have identical fixed-effects design matrices, as the REML log-likelihood depends on the fixed-effects design matrix and is therefore not directly comparable across models with different fixed-effects structures. That is, the LRT based on REML cannot be used to compare models with different fixed-effects structures.
+#' @description Likelihood ratio test (LRT) for testing a subset of fixed effects (beta) and/or variance components of random effects (theta).
+#' Note that the LRT for testing fixed effects must use ML fits because REML likelihoods are not comparable across models with different fixed effects.
+#' REML eliminates the fixed effects by transforming the data, and the transformation depends on the fixed-effects design matrix.
+#' Two models with different fixed effects are therefore fitted to two different transformed datasets, and the two likelihoods are not comparable.
 #'
 #' @param fit an object representing the full model fitted by \code{\link{lmm}}, \code{\link{lmmfit}}, or \code{\link{flashmm}}.
 #' @param fit0 an object representing the null model fitted by \code{\link{lmm}}, \code{\link{lmmfit}}, or \code{\link{flashmm}}.
