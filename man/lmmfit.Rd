@@ -2,7 +2,7 @@
 % Please edit documentation in R/lmmfit.R
 \name{lmmfit}
 \alias{lmmfit}
-\title{Fitting Linear Mixed-effects Models}
+\title{Fit Linear Mixed-Effects Models from Design Matrices}
 \usage{
 lmmfit(
   Y,
@@ -23,72 +23,95 @@ lmmfit(
 )
 }
 \arguments{
-\item{Y}{a vector or features-by-samples matrix, \eqn{[Y_1, \ldots, Y_m]^T}, of responses. For single-cell RNA sequencing (scRNA-seq) data, Y is a genes-by-cells gene expression matrix, whose entries can be log-transformed values or normalized values.}
+\item{Y}{a numeric vector of one response, or a features-by-samples matrix of responses, \eqn{[y_1, \ldots, y_m]^T}.
+For single-cell RNA sequencing (scRNA-seq) data, \code{Y} is a genes-by-cells matrix of log-transformed or normalized expression values.}
 
-\item{X}{a design matrix for fixed effects, with rows corresponding to the columns of Y.}
+\item{X}{a design matrix for the fixed effects, with rows corresponding to the columns of \code{Y}.}
 
-\item{Z}{a design matrix, \eqn{[Z_1, \ldots, Z_k]}, for \eqn{k} random-effects components (factors), with rows corresponding to the columns of Y.}
+\item{Z}{a design matrix, \eqn{[Z_1, \ldots, Z_k]}, for the \eqn{k} random-effects components, with rows corresponding to the columns of \code{Y}.}
 
-\item{d}{\eqn{(d_1, \ldots,d_k)}, where \eqn{d_i = ncol(Z_i)}, the number of columns in \eqn{Z_i}. sum(d) = ncol(Z). For the model with only one random component, d = ncol(Z).}
+\item{d}{a vector \eqn{(d_1, \ldots, d_k)}, where \eqn{d_i} is the number of columns of \eqn{Z_i}, so that \code{sum(d) == ncol(Z)}.
+Defaults to \code{ncol(Z)}, i.e., a single random-effects component.}
 
-\item{method}{a character string, either "REML" or "ML". Defaults to "REML". If "REML", the model is fit using REML; otherwise, using ML.}
+\item{method}{a character string, either \code{"REML"} (default) or \code{"ML"}, specifying the estimation method.
+Use \code{"ML"} when the likelihoods of models with different fixed effects are compared by \code{\link{lrtest}}.}
 
-\item{nBlocks}{the number of blocks into which large datasets are subdivided to reduce memory usage when computing summary statistics. The default value, nBlocks = ceiling((ncol(Y)*1e-08)*nrow(Y)), may not be adequate. If encountering the error: vector memory limit reached, you should increase the nBlocks value to avoid the issue.}
+\item{nBlocks}{the number of blocks into which the rows of \code{Y} are divided when computing the summary-level data, to reduce memory usage.
+Defaults to \code{ceiling((ncol(Y)*1e-08)*nrow(Y))}. If the error "vector memory limit reached" occurs, increase \code{nBlocks}.}
 
-\item{theta0}{a vector of initial values of the variance components, \eqn{(\theta_1, \ldots, \theta_k, \theta_0)}, where \eqn{\theta_i = \sigma_i^2}, the \eqn{i}-th variance component. \eqn{\theta_0 = \sigma^2}, the variance component of residual error.}
+\item{theta0}{a vector of initial values of the variance components, \eqn{(\theta_1, \ldots, \theta_k, \theta_0)}, where \eqn{\theta_0} is the residual variance.
+If \code{NULL} (default), the random-effects variances start at zero and the residual variance at the ordinary least-squares estimate.}
 
-\item{max.iter}{the maximal number of iterations for the iterative algorithm.}
+\item{max.iter}{the maximum number of Fisher scoring iterations. Defaults to 50.}
 
-\item{epsilon}{positive convergence tolerance. If the absolute value of the first partial derivative of log likelihood is less than epsilon, the iterations converge.}
+\item{epsilon}{a positive convergence tolerance. The iterations stop when the absolute values of all first derivatives of the log-likelihood
+with respect to the variance components are less than \code{epsilon}. Defaults to 1e-5.}
 
-\item{LBfactor}{a number less than one, used for determining if the model is refitted using constraints when the model is improperly fitted, see details below. If LBfactor = 0 or < 0, the model is not refitted, otherwise, refitted with constraints. 0 < LBfactor < 1 recommended. LBfactor = 0.1 by default.}
+\item{LBfactor}{a scale factor in \eqn{(0, 1)} for refitting improperly fitted models under a constraint; see Details.
+If \code{LBfactor <= 0}, models are not refitted. Defaults to 0.1.}
 
-\item{output.cov}{a logical scalar. If TRUE, output an array of the covariance matrices for the estimated coefficients, cov.beta.}
+\item{output.cov}{a logical scalar. If \code{TRUE} (default), return the covariance matrices of the estimated fixed effects (\code{cov}), which are required by \code{\link{lmmtest}}.}
 
-\item{output.FIM}{a logical scalar. If TRUE, output an array of the Fisher information matrices (FIM) for fixed effects (beta) and variance components (theta).}
+\item{output.FIM}{a logical scalar. If \code{TRUE}, return the Fisher information matrices of the fixed effects (\code{FIM.beta}) and of the variance components (\code{FIM.theta}),
+which are required by \code{\link{waldtest}}. Defaults to \code{FALSE}.}
 
-\item{output.RE}{a logical scalar. If TRUE, output the best linear unbiased prediction (BLUP) of the random effects.}
+\item{output.RE}{a logical scalar. If \code{TRUE}, return the best linear unbiased predictions (BLUPs) of the random effects (\code{RE}). Defaults to \code{FALSE}.}
 
-\item{output.SS}{a logical scalar. If TURE, output list(XX, XY, ZX, ZY, ZZ, Ynorm, n), the summary-level data (summary statistics), which can be computed using the \code{\link{computeSS}} function.}
+\item{output.SS}{a logical scalar. If \code{TRUE}, return the summary-level data (\code{summarydata}), which can be reused, e.g., by \code{\link{scoretest}}. Defaults to \code{FALSE}.}
 
-\item{verbose}{a logical scalar. If TRUE, print the number of features for which LMM fitting did not converge (abs(dlogL) > epsilon).}
+\item{verbose}{a logical scalar. If \code{TRUE}, report the number of features for which the fit did not converge. Defaults to \code{FALSE}.}
 }
 \value{
-A list containing the following components:
-   \item{method}{the method, either REML or ML, for estimating the LMM parameters (fixed effects and variance components).}
-   \item{epsilon}{convergence tolerance.}
-   \item{dlogL}{first partial derivatives of log-likelihoods for each feature.}
-   \item{logLik}{maximum log-likelihoods for ML method or maximum log-restricted-likelihood for REML method.}
-   \item{niter}{numbers of iterations for each feature.}
-   \item{coef}{a matrix of estimated coefficients (fixed effects or beta), each column corresponds to a feature and each row one covariate.}
-   \item{se}{a matrix of standard errors of the estimated coefficients.}
-   \item{t}{a matrix of t-values for the fixed effects, equal to coef/se.}
-   \item{p}{a matrix of two-sided p-values for the t-tests of the fixed effects.}
-   \item{df}{degrees of freedom for the t-statistics (values).}
-   \item{cov}{a array of covariance matrices of the estimated coefficients (fixed effects).}
-   \item{theta}{a matrix of the estimated variance components, each column corresponds to a feature and each row one variance component. The last row is the variance component of the residual error.}
-   \item{se.theta}{standard errors of the estimated theta.}
-   \item{thetaRE}{thetaRE = theta[1:k, ], the variance components of random effects (RE).}
-   \item{thetaRes}{thetaRes = theta[k+1, ], the residual variance component.}
-   \item{varRatioLB}{a lower bound of the variance ratios, \eqn{\theta_i/\theta_0}, equals to \eqn{-1/\lambda_{max}} where \eqn{\lambda_{max}} is the largest singular value of \eqn{Z^TZ}.}
-   \item{notconverge}{a vector indicating whether the LMM is convergent or not.}
-   \item{improperLMM}{a vector indicating whether the LMM is properly defined or not. If FALSE, the LMM is improperly defined because the covariance matrix (Fisher information matrix) is not positive-definite when the model is fitted with unconstraints.}
-  \item{FIM.beta}{the Fisher information matrices (FIM) for fixed effects, FIM.beta[,,i] = \eqn{X^T(Cov(Y_i)^{-1}X} for the \eqn{i}-th feature.}
-  \item{FIM.theta}{the Fisher information matrices (FIM) for variance components, FIM.theta[,,i] = \eqn{Var(\partial(logL_i)/\partial\theta) = - E[\partial^2(logL_i)/{\partial\theta\partial\theta^T}]} for the \eqn{i}-th feature}
-   \item{RE}{a matrix of the best linear unbiased prediction (BLUP) of random effects.}
-   \item{summarydata}{a list of the summary-level data (summary statistics).}
+A list with the following components, where \eqn{m} is the number of features (responses), \eqn{p} the number of fixed effects and \eqn{k} the number of random-effects components:
+   \item{method}{the estimation method, \code{"REML"} or \code{"ML"}.}
+   \item{epsilon}{the convergence tolerance.}
+   \item{dlogL}{a \eqn{(k+1) \times m}{(k+1) x m} matrix of first derivatives of the log-likelihood with respect to the variance components at the estimates.}
+   \item{logLik}{a vector of the maximized log-likelihoods (ML) or log-restricted-likelihoods (REML); see Details for the REML constant.}
+   \item{niter}{a vector of the numbers of iterations.}
+   \item{coef}{a \eqn{p \times m}{p x m} matrix of the estimated fixed effects (coefficients); rows are covariates and columns are features.}
+   \item{se}{a \eqn{p \times m}{p x m} matrix of the standard errors of \code{coef}.}
+   \item{t}{a \eqn{p \times m}{p x m} matrix of t-statistics, \code{coef/se}.}
+   \item{p}{a \eqn{p \times m}{p x m} matrix of two-sided p-values of the t-tests.}
+   \item{df}{the residual degrees of freedom of the t-tests, \eqn{n - p}.}
+   \item{cov}{a \eqn{p \times p \times m}{p x p x m} array of the covariance matrices of \code{coef}, or \code{NULL} if \code{output.cov = FALSE}.}
+   \item{d}{the numbers of columns of the random-effects design matrices, \eqn{(d_1, \ldots, d_k)}.}
+   \item{theta}{a \eqn{(k+1) \times m}{(k+1) x m} matrix of the estimated variance components, with rows \code{var1}, ..., \code{vark} for the random effects and \code{var0} for the residual.}
+   \item{se.theta}{a matrix of the standard errors of \code{theta}.}
+   \item{thetaRE}{the variance components of the random effects, \code{theta[1:k, ]}.}
+   \item{thetaRes}{the residual variance, \code{theta[k+1, ]}.}
+   \item{varRatioLB}{the lower bound of the variance ratios \eqn{\theta_i/\theta_0}, equal to \eqn{-1/\lambda_{\max}}{-1/lambda_max}, where \eqn{\lambda_{\max}}{lambda_max} is the largest eigenvalue of \eqn{Z^TZ}; see Details.}
+   \item{improperLMM}{a logical vector. \code{TRUE} indicates that the Fisher information matrix of the variance components was not positive definite at the unconstrained estimates, so the model was improperly fitted.}
+   \item{notconverge}{a logical vector. \code{TRUE} indicates that the fit did not converge, i.e., \code{any(abs(dlogL) > epsilon)}.}
+   \item{FIM.beta}{a \eqn{p \times p \times m}{p x p x m} array of the Fisher information matrices of the fixed effects, \eqn{X^TV^{-1}X}, where \eqn{V} is the covariance matrix of \eqn{y}; \code{NULL} unless \code{output.FIM = TRUE}.}
+   \item{FIM.theta}{a \eqn{(k+1) \times (k+1) \times m}{(k+1) x (k+1) x m} array of the Fisher information matrices of the variance components,
+   \eqn{-E[\partial^2 \log L/\partial\theta\partial\theta^T]}{-E[d^2 logL/(d theta d theta')]}; \code{NULL} unless \code{output.FIM = TRUE}.}
+   \item{RE}{a \eqn{q \times m}{q x m} matrix of the BLUPs of the random effects; \code{NULL} unless \code{output.RE = TRUE}.}
+   \item{summarydata}{the summary-level data; \code{NULL} unless \code{output.SS = TRUE}.}
 }
 \description{
-lmmfit, a wrapper function of lmm, fits linear mixed-effects models (LMM) by sample-level data. The LMM parameters are estimated by either restricted maximum likelihood (REML) or maximum likelihood (ML) method with Fisher scoring algorithm.
+\code{lmmfit} fits a linear mixed-effects model (LMM) to one or many responses from the response matrix and the fixed- and random-effects design matrices.
+It computes the summary-level data block by block and passes them to \code{\link{lmm}}.
+The fixed effects and variance components are estimated by restricted maximum likelihood (REML) or maximum likelihood (ML) using the Fisher scoring algorithm.
+See \code{\link{lmm}} for the model.
 }
 \details{
-The parameters of variance components are estimated by Fisher scoring algorithm. Negative values are allowed for the parameters.
-A negative lower bound of the variance ratios \eqn{\theta_i/\theta_0} (the ratios of variance components of the randome effects to the variance of the residual), is given by \eqn{\text{varRatioLB} = -1/\lambda_{max}} where \eqn{\lambda_{max}} is the largest singular value of \eqn{Z^TZ}. When \eqn{\theta_i/\theta_0 > -1/\lambda_{max}}, the covariance matrix of the observed responses is well-defined (positive definite).
-The lower bound is necessary and sufficient for LMM with one random-effects component such that the LMM is well-defined.
+\strong{Negative variance components.}
+The parameters of variance components \eqn{\theta_i}, \eqn{i = 1, \ldots, k}, are not constrained to be non-negative.
+The model only requires the covariance matrix \eqn{V = \theta_1 Z_1Z_1^T + \cdots + \theta_k Z_kZ_k^T + \theta_0 I_n}{V = theta_1 Z_1 Z_1' + ... + theta_k Z_k Z_k' + theta_0 I_n} to be positive definite,
+which holds whenever \eqn{\theta_i/\theta_0 > -1/\lambda_{\max}}{theta_i/theta_0 > -1/lambda_max} for all \eqn{i}, where \eqn{\lambda_{\max}}{lambda_max} is the largest eigenvalue of \eqn{Z^TZ}; this lower bound is returned as \code{varRatioLB}.
+For a model with one random-effects component, this condition is also necessary.
+A zero variance component is therefore an interior point of the parameter space, not a boundary point, so the likelihood ratio, Wald and score tests of
+\eqn{H_0: \theta_i = 0} (see \code{\link{lrtest}}, \code{\link{waldtest}} and \code{\link{scoretest}}) have the usual chi-square null distributions.
 
-When the LMM is improperly defined (the Fisher information matrix is not positive-definite) or LMM fitting doesn't converge with \eqn{\theta_i/\theta_0 < \text{varRatioLB}}, the negative lower bound,
-if LBfactor > 0, the model will be refitted with constraints \eqn{\theta_i/\theta_0 > \text{varRatioLB}\times\text{LBfactor}}.
-Otherwise, if LBfactor = 0 or < 0, the model will not be refitted.
+\strong{Constrained refit.}
+For a feature (response) whose fit is improper (\code{improperLMM = TRUE}), or whose fit has not converged with some \eqn{\theta_i/\theta_0 \le} \code{varRatioLB},
+the model is refitted with the constraint \eqn{\theta_i/\theta_0 >} \code{LBfactor * varRatioLB} if \code{LBfactor > 0}.
+If \code{LBfactor <= 0}, the model is not refitted.
+
+\strong{REML log-likelihood.}
+For \code{method = "REML"}, \code{logLik} omits the constant \eqn{-\frac{1}{2}\log|X^TX|}{-log|X'X|/2} that \code{\link[stats]{logLik.lm}} and \code{lme4} include.
+REML log-likelihoods are therefore comparable between models with the same fixed-effects design matrix \eqn{X}, but not between models with different fixed effects.
+ML log-likelihoods include all constants.
 }
 \examples{
 #Generate data: X, Y, and Z.
@@ -109,29 +132,27 @@ sam[trt == "B"] <- paste0("B", sample.int(q/2, sum(trt == "B"), replace = TRUE))
 Z <- model.matrix(~ 0 + sam)
 d <- ncol(Z)
 
-#Fit LMM by the cell-level data
+#Fit LMM from the individual-level data
 fit <- lmmfit(Y, X, Z, d = d)
 str(fit)
 
-#Fit LMM by summary-level data
-#Compute and store the summary-level data:
-n <- nrow(X)
-XX <- t(X)\%*\%X
-XY <- t(Y\%*\%X)
-ZX <- t(Z)\%*\%X
-ZY <- t(Y\%*\%Z)
-ZZ <- t(Z)\%*\%Z
-Ynorm <- rowSums(Y*Y)
-fitss <- lmm(XX, XY, ZX, ZY, ZZ, Ynorm = Ynorm, n = n, d = d)
-
+#Fit LMM from the summary-level data
+SS <- computeSS(X, Y, Z)
+fitss <- lmm(d = d, summarydata = SS)
 identical(fit, fitss)
 
-#Hypothesis testing
+#t-tests of the fixed effects and a contrast
 lmmtest(fit)
 lmmtest(fit, index = 2)
 lmmtest(fit, contrast = cbind("B-A" = c(-1, 1)))
 
 }
+\references{
+Xu, C., Pouyabahar, D., Voisin, V. et al. FLASH-MM: fast and scalable single-cell differential expression analysis using linear mixed-effects models.
+\emph{Nature Communications} 17, 2384 (2026). \doi{10.1038/s41467-026-69063-2}
+}
 \seealso{
-\code{\link{lmm}}
+\code{\link{flashmm}} for fitting with model formulas;
+\code{\link{lmm}} for fitting from summary-level data;
+\code{\link{lmmtest}}, \code{\link{lrtest}}, \code{\link{waldtest}} and \code{\link{scoretest}} for hypothesis testing.
 }

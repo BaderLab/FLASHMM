@@ -4,35 +4,47 @@
 \alias{lrtest}
 \title{Likelihood Ratio Test}
 \usage{
-lrtest(fit, fit0, df = NULL, output.p.value = TRUE)
+lrtest(fit1, fit0, df = NULL, output.p.value = TRUE)
 }
 \arguments{
-\item{fit}{an object representing the full model fitted by \code{\link{lmm}}, \code{\link{lmmfit}}, or \code{\link{flashmm}}.}
+\item{fit1}{the full model fitted by \code{\link{flashmm}}, \code{\link{lmmfit}} or \code{\link{lmm}}.}
 
-\item{fit0}{an object representing the null model fitted by \code{\link{lmm}}, \code{\link{lmmfit}}, or \code{\link{flashmm}}.
-The null model can also be fitted by \code{\link{lm}}. In this case, let \code{fit0$logLik <- logLik(fit0)}, and specify df, degrees of freedom.}
+\item{fit0}{the null model, nested in \code{fit1} and fitted to the same responses by \code{\link{flashmm}}, \code{\link{lmmfit}} or \code{\link{lmm}} with the same \code{method}.
+A null model without random effects can be fitted by \code{\link[stats]{lm}}; in this case, set \code{fit0$logLik <- logLik(fit0)[1]}, fit the full model, \code{fit1}, with \code{method = "ML"}, and specify \code{df}.}
 
-\item{df}{degrees of freedom, equal to the number of fixed effects and/or variance components being tested.
-If NULL (default), it is computed from the objects: fit and fit0. If fit0 is obtained from \code{lm}, df needs to be specified.}
+\item{df}{the degrees of freedom, i.e., the number of fixed effects and variance components tested.
+If \code{NULL} (default), it is the difference in the numbers of fixed effects and variance components between \code{fit1} and \code{fit0}.}
 
-\item{output.p.value}{a logical scalar. Defaults to TRUE. If FALSE, the test p-values are not returned.}
+\item{output.p.value}{a logical scalar. If \code{TRUE} (default), return the p-values.}
 }
 \value{
-A list containing the following components:
-  \item{statistic}{the values of the LRT statistics.}
-  \item{df}{degrees of freedom.}
-  \item{p.value}{the p-values for the LRT.}
+A list with the following components:
+  \item{statistic}{a vector of the LRT statistics, one per feature.}
+  \item{df}{the degrees of freedom.}
+  \item{p.value}{a vector of the p-values, or \code{NULL} if \code{output.p.value = FALSE}.}
 }
 \description{
-Likelihood ratio test (LRT) for testing a subset of fixed effects (beta) and/or variance components of random effects (theta).
-Note that the LRT for testing fixed effects must use ML fits because REML likelihoods are not comparable across models with different fixed effects.
-REML eliminates the fixed effects by transforming the data, and the transformation depends on the fixed-effects design matrix.
-Two models with different fixed effects are therefore fitted to two different transformed datasets, and the two likelihoods are not comparable.
+\code{lrtest} performs likelihood ratio tests (LRTs) of a subset of fixed effects (\eqn{\beta}) and/or variance components (\eqn{\theta}),
+separately for each feature (response), by comparing a full model with a nested null model.
+The test statistic, \eqn{2(\log L_1 - \log L_0)}, is referred to a chi-square distribution with \code{df} degrees of freedom.
+}
+\details{
+\strong{ML or REML.}
+To test fixed effects, both models must be fitted by ML (\code{method = "ML"}).
+REML likelihoods are not comparable between models with different fixed effects, because REML removes the fixed effects by a transformation of the data
+that depends on the fixed-effects design matrix, so the two models are fitted to different transformed data.
+To test variance components only, with the same fixed effects in both models, either ML or REML can be used.
+The REML log-likelihood returned by FLASHMM omits the constant \eqn{-\frac{1}{2}\log|X^TX|}{-log|X'X|/2} (see \code{\link{lmm}}),
+so it should not be compared with the log-likelihood of an \code{lm} fit; use ML in that case.
+
+\strong{Testing variance components.}
+Because FLASHMM allows negative variance components, \eqn{\theta_i = 0} is an interior point of the parameter space,
+and the LRT statistic for \eqn{H_0: \theta_i = 0} has the usual chi-square null distribution; no chi-square mixture is needed.
+If a variance component of the full fit is negative, check that its ratio to the residual variance exceeds \code{fit$varRatioLB}.
 }
 \examples{
-
-##Generate data:
-#y = beta0 + beta1*x + b0*[subject] + [b1=0]*[subject]*x + e
+#Generate data:
+#y = beta0 + beta1*x + b0[subject] + b1[subject]*x + e, with b1 = 0
 set.seed(2026)
 n <- 200
 ngrp <- 20
@@ -42,42 +54,27 @@ dat <- data.frame(
 b0 <- rnorm(ngrp, sd = 0.7)
 dat$y <- 0.5 + 0.1*dat$x + b0[dat$subject] + rnorm(n)
 
-##Testing the fixed effect of slope, x
-method <- "ML"
-#Null model
-fixed0 <- ~ 1
-random0 <- ~ 0 + subject
-fit0 <- flashmm("y", fixed = fixed0, random = random0, data = dat, method = method)
-#Full model
-fixed1 <- ~ x
-random1 <- random0
-fit1 <- flashmm("y", fixed = fixed1, random = random1, data = dat, method = method)
-
+##Test the fixed effect of the slope, x (ML fits)
+fit0 <- flashmm("y", fixed = ~ 1, random = ~ 0 + subject, data = dat, method = "ML")
+fit1 <- flashmm("y", fixed = ~ x, random = ~ 0 + subject, data = dat, method = "ML")
 lrtest(fit1, fit0)
 
-##Testing the random effect of intercept, subject
-#Null model (no random effect) fitted by lm
+##Test the random intercept, subject, against a null model fitted by lm (ML fits)
 fit0 <- lm(y ~ x, data = dat)
 fit0$logLik <- logLik(fit0)[1]
-fixed1 <- ~ x
-random1 <- ~ 0 + subject
-fit1 <- flashmm("y", fixed = fixed1, random = random1, data = dat)
-
+fit1 <- flashmm("y", fixed = ~ x, random = ~ 0 + subject, data = dat, method = "ML")
 lrtest(fit1, fit0, df = 1)
 
-##Testing the random effect of slope, x:subject
-method <- "REML"
-fixed0 <- ~ x
-random0 <- ~ 0 + subject
-fit0 <- flashmm("y", fixed = fixed0, random = random0, data = dat, method = method)
-fixed1 <- fixed0
-random1 <- list(random0, ~ 0 + x:subject)
-fit1 <- flashmm("y", fixed = fixed1, random = random1, data = dat, method = method)
-all(fit1$theta > fit1$varRatioLB)
-
+##Test the random slope, x:subject (same fixed effects, so REML can be used)
+fit0 <- flashmm("y", fixed = ~ x, random = ~ 0 + subject, data = dat, method = "REML")
+fit1 <- flashmm("y", fixed = ~ x, random = list(~ 0 + subject, ~ 0 + x:subject),
+                data = dat, method = "REML")
+#The estimated variance of the random slope may be negative.
+fit1$theta
 lrtest(fit1, fit0)
 
 }
 \seealso{
-\code{\link{lmm}}, \code{\link{lmmfit}}, and \code{\link{flashmm}}
+\code{\link{waldtest}} and \code{\link{scoretest}} for the other two classical tests;
+\code{\link{lmmtest}} for t-tests of single fixed effects or contrasts.
 }

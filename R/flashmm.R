@@ -1,57 +1,36 @@
-#' Fitting Linear Mixed-effects Models
+#' Fit Linear Mixed-Effects Models Using Model Formulas
 #'
-#' @description flashmm, a wrapper function of lmm, fits linear mixed-effects models (LMM) by sample-level data. The LMM parameters are estimated by either restricted maximum likelihood (REML) or maximum likelihood (ML) method with Fisher scoring algorithm.
+#' @description
+#' \code{flashmm} fits a linear mixed-effects model (LMM) to one or many responses using model formulas and a data frame of predictors.
+#' It builds the design matrices, computes the summary-level data block by block, and passes them to \code{\link{lmm}}.
+#' The fixed effects and variance components are estimated by restricted maximum likelihood (REML) or maximum likelihood (ML) using the Fisher scoring algorithm.
+#' See \code{\link{lmm}} for the model.
 #'
-#' @param Y a vector or features-by-samples matrix, \eqn{[Y_1, \ldots, Y_m]^T}, of responses, or a vector of characters from the data column names.
-#' For single-cell RNA sequencing (scRNA-seq) data, Y is a genes-by-cells gene expression matrix, whose entries can be raw counts, log-transformed values, or normalized values.
-#' If Y is a matrix of raw counts, it will be log-transformed as log2(1 + Y) for differential expression analysis.
-#' @param data a data frame containing fixed and random predictors, the variables named in the arguments: fixed and random. If Y is a vector of characters, the data also contains the responses named by Y.
-#' @param fixed a one-sided model formula used to create the fixed-effects design matrix by [stats::model.matrix()] function.
-#' @param random a one-sided formula specifying a model with a single random-effects component or a list of one-sided formulas specifying multiple random-effects components, used to create the random-effects design matrix.
-#' @param is.counts a logical scalar indicating whether the response matrix contains raw counts or processed values (e.g., log-transformed or normalized).
-#' FALSE by default. If TRUE, the response matrix contains raw counts and will be log-transformed as log2(1 + Y).
-#' @param method a character string, either "REML" or "ML". Defaults to "REML". If "REML", the model is fit using REML; otherwise, using ML.
-#' @param nBlocks the number of blocks into which large datasets are subdivided to reduce memory usage when computing summary statistics. The default value, nBlocks = ceiling((ncol(Y)*1e-08)*nrow(Y)), may not be adequate. If encountering the error: vector memory limit reached, you should increase the nBlocks value to avoid the issue.
-#' @param theta0 a vector of initial values of the variance components, \eqn{(\theta_1, \ldots, \theta_k, \theta_0)},
-#' where \eqn{\theta_i = \sigma_i^2}, the \eqn{i}-th variance component. \eqn{\theta_0 = \sigma^2}, the variance component of residual error.
-#' @param max.iter the maximal number of iterations for the iterative algorithm.
-#' @param epsilon positive convergence tolerance. If the absolute value of the first partial derivative of log likelihood is less than epsilon, the iterations converge.
-#' @param LBfactor a number less than one, used for determining if the model is refitted using constraints when the model is improperly fitted, see details below. If LBfactor = 0 or < 0, the model is not refitted, otherwise, refitted with constraints. 0 < LBfactor < 1 recommended. LBfactor = 0.1 by default.
-#' @param output.cov a logical scalar. If TRUE, output an array of the covariance matrices for the estimated coefficients, cov.beta.
-#' @param output.FIM a logical scalar. If TRUE, output an array of the Fisher information matrices (FIM) for fixed effects (beta) and variance components (theta).
-#' @param output.RE a logical scalar. If TRUE, output the best linear unbiased prediction (BLUP) of the random effects.
-#' @param output.SS a logical scalar. If TURE, output list(XX, XY, ZX, ZY, ZZ, Ynorm, n), the summary-level data (summary statistics), which can be computed using the \code{\link{computeSS}} function.
-#' @param verbose a logical scalar. If TRUE, print the number of features for which LMM fitting did not converge (abs(dlogL) > epsilon).
+#' @param Y the responses: a numeric vector of one response, a features-by-samples matrix of responses, \eqn{[y_1, \ldots, y_m]^T},
+#' or a character vector naming the columns of \code{data} that contain the responses. Missing values are not allowed.
+#' For single-cell RNA sequencing (scRNA-seq) data, \code{Y} is a genes-by-cells expression matrix of raw counts, log-transformed values or normalized values.
+#' @param fixed a one-sided formula for the fixed effects, e.g., \code{~ x + trt}, used to create the design matrix \eqn{X} by \code{\link[stats]{model.matrix}}.
+#' @param random a one-sided formula for a single random-effects component, e.g., \code{~ 0 + subject},
+#' or a list of one-sided formulas for several components, e.g., \code{list(~ 0 + subject, ~ 0 + x:subject)}.
+#' Each formula creates one block \eqn{Z_i} of the random-effects design matrix by \code{\link[stats]{model.matrix}}.
+#' @param data a data frame containing the variables in \code{fixed} and \code{random} (and the responses if \code{Y} is a character vector),
+#' with rows corresponding to the samples, i.e., the columns of \code{Y}.
+#' @param is.counts a logical scalar. If \code{TRUE}, \code{Y} contains raw counts, which are transformed to \eqn{\log_2(1 + Y)} before fitting.
+#' Defaults to \code{FALSE}, i.e., \code{Y} is used as given.
+#' @param nBlocks the number of blocks into which the rows of \code{Y} are divided when computing the summary-level data, to reduce memory usage.
+#' If \code{NULL} (default), \code{nBlocks = ceiling((ncol(Y)*1e-08)*nrow(Y))}. If the error "vector memory limit reached" occurs, increase \code{nBlocks}.
+#' @inheritParams lmm
 #'
-#' @return A list containing the following components:
-#'    \item{method}{the method, either REML or ML, for estimating the LMM parameters (fixed effects and variance components).}
-#'    \item{epsilon}{convergence tolerance.}
-#'    \item{dlogL}{first partial derivatives of log-likelihoods for each feature.}
-#'    \item{logLik}{maximum log-likelihoods for ML method or maximum log-restricted-likelihood for REML method.}
-#'    \item{niter}{numbers of iterations for each feature.}
-#'    \item{coef}{a matrix of estimated coefficients (fixed effects or beta), each column corresponds to a feature and each row one covariate.}
-#'    \item{se}{a matrix of standard errors of the estimated coefficients.}
-#'    \item{t}{a matrix of t-values for the fixed effects, equal to coef/se.}
-#'    \item{p}{a matrix of two-sided p-values for the t-tests of the fixed effects.}
-#'    \item{df}{degrees of freedom for the t-statistics (values).}
-#'    \item{cov}{a array of covariance matrices of the estimated coefficients (fixed effects).}
-#'    \item{theta}{a matrix of the estimated variance components, each column corresponds to a feature and each row one variance component. The last row is the variance component of the residual error.}
-#'    \item{se.theta}{standard errors of the estimated theta.}
-#'    \item{thetaRE}{thetaRE = theta[1:k, ], the variance components of random effects (RE).}
-#'    \item{thetaRes}{thetaRes = theta[k+1, ], the residual variance component.}
-#'    \item{varRatioLB}{a lower bound of the variance ratios, \eqn{\theta_i/\theta_0}, equals to \eqn{-1/\lambda_{max}} where \eqn{\lambda_{max}} is the largest singular value of \eqn{Z^TZ}.}
-#'    \item{notconverge}{a vector indicating whether the LMM is convergent or not.}
-#'    \item{improperLMM}{a vector indicating whether the LMM is properly defined or not. If FALSE, the LMM is improperly defined because the covariance matrix (Fisher information matrix) is not positive-definite when the model is fitted with unconstraints.}
-#'	  \item{FIM.beta}{the Fisher information matrices (FIM) for fixed effects, FIM.beta[,,i] = \eqn{X^T(Cov(Y_i)^{-1}X} for the \eqn{i}-th feature.}
-#'	  \item{FIM.theta}{the Fisher information matrices (FIM) for variance components, FIM.theta[,,i] = \eqn{Var(\partial(logL_i)/\partial\theta) = - E[\partial^2(logL_i)/{\partial\theta\partial\theta^T}]} for the \eqn{i}-th feature}
-#'    \item{RE}{a matrix of the best linear unbiased prediction (BLUP) of random effects.}
-#'    \item{summarydata}{a list of the summary-level data (summary statistics).}
+#' @inherit lmm return details references
+#'
+#' @seealso \code{\link{lmmfit}} for fitting from design matrices;
+#' \code{\link{lmm}} for fitting from summary-level data;
+#' \code{\link{lmmtest}}, \code{\link{lrtest}}, \code{\link{waldtest}} and \code{\link{scoretest}} for hypothesis testing.
 #'
 #' @importFrom MASS ginv
 #' @importFrom stats pt model.matrix
 #' @import Matrix
 #'
-#' @seealso \code{\link{lmmfit}}, \code{\link{lmm}}
 #' @examples
 #' #Generate data
 #' set.seed(2024)
@@ -72,26 +51,22 @@
 #' fixed <- ~ 0 + trt
 #' random <- ~ 0 + sam
 #'
-#' #Fit LMM by flashmm with the model formulas based on the cell-level data
+#' #Fit LMM by flashmm with model formulas
 #' fit1 <- flashmm(Y, fixed, random, data = data, is.counts = FALSE)
 #'
-#' #Fit LMM by lmmfit with the model design matrices based on the cell-level data
-#' #design matrices
+#' #Fit LMM by lmmfit with design matrices
 #' X <- model.matrix(fixed, data)
 #' Z <- model.matrix(random, data)
 #' d <- ncol(Z)
 #' fit2 <- lmmfit(Y, X, Z, d = d)
-#'
 #' identical(fit1, fit2)
 #'
-#' #Fit LMM by lmm based on summary-level data
-#' #Compute the summary-level data:
+#' #Fit LMM by lmm with summary-level data
 #' SS <- computeSS(X, Y, Z)
 #' fit3 <- lmm(d = d, summarydata = SS)
-#'
 #' identical(fit2, fit3)
 #'
-#' #Hypothesis testing
+#' #t-tests of the fixed effects and a contrast
 #' lmmtest(fit1)
 #' lmmtest(fit1, index = 2)
 #' lmmtest(fit1, contrast = cbind("B-A" = c(-1, 1)))

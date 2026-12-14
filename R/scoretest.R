@@ -1,71 +1,80 @@
 #' Score Test
 #'
-#' @description Score test for testing a subset of fixed effects (beta) and/or variance components of random effects (theta).
+#' @description
+#' \code{scoretest} performs score (Rao) tests of a subset of fixed effects (\eqn{\beta}) and/or variance components (\eqn{\theta}),
+#' separately for each feature (response). Only the null model needs to be fitted: the score and the Fisher information of the full model
+#' are evaluated at the null estimates. This makes the score test fast when many candidate predictors are tested against one null model,
+#' e.g., in genome-wide association studies.
 #'
-#' @param Y a vector or features-by-samples matrix, \eqn{[Y_1, \ldots, Y_m]^T}, of responses.
-#' For single-cell RNA sequencing (scRNA-seq) data, Y is a genes-by-cells gene expression matrix.
-#' @param X a design matrix for fixed effects with rows corresponding to the columns of Y,
-#' \deqn{X = [X_{\text{null}}, X_{\text{test}}]}
-#' where
-#' \eqn{X_{\text{null}}} is the design matrix of the null (baseline) model, consisting of the predictor columns in the null model, and
-#' \eqn{X_{\text{test}}} is the submatrix containing the additional predictor columns being tested to determine whether they significantly improve the null model.
-#' @param Z a design matrix for \eqn{k} random components (factors) with rows corresponding to the columns of Y,
-#' \deqn{Z = [Z_1, \ldots, Z_k] = [Z_{\text{null}}, Z_{\text{test}}]}
-#' where
-#' \eqn{Z_{\text{null}}} is the random-effects design matrix in null model, while
-#' \eqn{Z_{\text{test}}} is the random-effects design matrix for the random effects whose variance components are being tested.
-#' @param d \eqn{(d_1, \ldots,d_k)}, where \eqn{d_i = ncol(Z_i)}, the number of columns in \eqn{Z_i}. sum(d) = ncol(Z). For the model with only one random component, d = ncol(Z).
-#' @param beta the given and/or estimated fixed effects, beta = (beta_null, beta_test).
-#' beta_null consists of the fixed effects of null model (nuisance parameters) that are estimated under null hypothesis (H0).
-#' beta_test equals the value of beta specified by the null hypothesis (H0), e.g., beta_test = [0,...,0].
-#' The order of beta_null and beta_test strictly matches the column order of the design matrix, X = [X_null, X_test].
-#' @param theta the given and/or estimated variance components, theta = (thetaRE_null, thetaRE_test, thetaRes_null), where
-#' thetaRE_null and thetaRes_null represent the variances of random effects (RE) and residual (Res) in the null model estimated under H0, and
-#' thetaRE_test equals the value of theta specified by the null hypothesis (H0), e.g., thetaRE_test = [0,...,0].
-#' The order of theta must match the column order of Z = [Z_null, Z_test]. If switch the order such that Z = [Z_test, Z_null], theta = [thetaRE_test, thetaRE_null, thetaRes_null].
-#' For example, theta = rbind(thetaRE_null, thetaRE_test, thetaRes_null) = rbind(thetaRE_null, 0, ..., 0, thetaRes_null), for Z = [Z_null, Z_test].
-#' theta = rbind(0, ... , 0, theta_null) for Z = [Z_test, Z_null].
-#' @param df degrees of freedom, equal to the number of fixed effects and/or variance components being tested.
-#' @param summarydata the summary-level data, list(XX, XY, ZX, ZY, ZZ, Ynorm, n), which can be computed using the \code{\link{computeSS}} function.
-#' @param nBlocks the number of blocks into which large datasets are subdivided to reduce memory usage when computing summary statistics. The default value, nBlocks = ceiling((ncol(Y)*1e-08)*nrow(Y)), may not be adequate. If encountering the error: vector memory limit reached, you should increase the nBlocks value to avoid the issue.
-#' @param method a character string, either "REML" (default) or "ML". If "REML", the model is fit using REML; otherwise, using ML.
-#' @param type type of effects being tested: "fixed" (testing only fixed effects), "random" (testing only random effects), or "both" (default; testing fixed and/or random effects).
-#' @param output.p.value a logical scalar. Defaults to TRUE. If FALSE, the test p-values are not returned.
-#' @param verbose a logical scalar.
+#' @param Y a numeric vector of one response, or a features-by-samples matrix of responses, \eqn{[y_1, \ldots, y_m]^T}.
+#' Not needed if \code{summarydata} is given.
+#' @param X the fixed-effects design matrix of the full model, with rows corresponding to the columns of \code{Y},
+#' \deqn{X = [X_{null}, X_{test}],}
+#' where \eqn{X_{null}} contains the columns of the null model and \eqn{X_{test}} the columns whose effects are tested.
+#' The columns may be in any order, as long as \code{beta} follows the same order. Not needed if \code{summarydata} is given.
+#' @param Z the random-effects design matrix of the full model, \eqn{Z = [Z_1, \ldots, Z_k]}, with rows corresponding to the columns of \code{Y}.
+#' It contains the components of the null model and the components whose variances are tested, in the order of \code{theta}.
+#' Not needed if \code{summarydata} is given.
+#' @param d a vector \eqn{(d_1, \ldots, d_k)}, where \eqn{d_i} is the number of columns of \eqn{Z_i}, so that \code{sum(d) = ncol(Z)}.
+#' @param beta a vector or \code{ncol(X)}-by-features matrix of fixed effects under \eqn{H_0}, in the column order of \code{X}:
+#' the null model estimates, \eqn{\beta_{null}}, for the columns in \eqn{X_{null}} and
+#' the null hypothesized values (e.g., zeros), \eqn{\beta_{H_0}} for the columns in \eqn{X_{test}} being tested.
+#' Note that the pre-specified null hypothesized values can be nonzero.
+#' @param theta a vector or \eqn{(k+1)}-by-features matrix of variance components under \eqn{H_0},
+#' consisting of the null model estimates, \eqn{\theta_{null}}, and
+#' the null hypothesized values (e.g., zeros), \eqn{\theta_{H_0}}, for the components being tested,
+#' ordered as the components of \code{Z} followed by the residual variance estimated in the null model.
+#' For example, with \eqn{Z = [Z_{null}, Z_{test}]},
+#' \code{theta = rbind(fit0$thetaRE, \eqn{\theta_{H_0}}, fit0$thetaRes)}.
+#' With \eqn{Z=[Z_{test}, Z_{null}]}, \code{theta = rbind(\eqn{\theta_{H_0}}, fit0$theta)}.
+#' Note that \code{fit0$theta = rbind(fit0$thetaRE, fit0$thetaRes)}. The pre-specified null hypothesized values, \eqn{\theta_{H_0}}, can be nonzero.
+#' @param df the degrees of freedom, i.e., the number of fixed effects and variance components tested.
+#' @param summarydata the summary-level data of the full model, a list with components \code{XX}, \code{XY}, \code{ZX}, \code{ZY}, \code{ZZ}, \code{Ynorm} and \code{n},
+#' e.g., computed by \code{\link{computeSS}}. If given, \code{Y}, \code{X} and \code{Z} are ignored.
+#' @param nBlocks the number of blocks into which the rows of \code{Y} are divided when computing the summary-level data, to reduce memory usage.
+#' If \code{NULL} (default), \code{nBlocks = ceiling((ncol(Y)*1e-08)*nrow(Y))}.
+#' @param method a character string, \code{"REML"} (default) or \code{"ML"}: the method used to fit the null model. It determines the score and information of the variance components.
+#' @param type a character string specifying which parameters are tested: \code{"fixed"} (fixed effects only), \code{"random"} (variance components only)
+#' or \code{"both"} (default; fixed effects and/or variance components).
+#' @param output.p.value a logical scalar. If \code{TRUE} (default), return the p-values.
+#' @param verbose a logical scalar. If \code{TRUE} (default), print which parameters are tested.
 #'
-#' @return A list containing the following components:
-#'	  \item{index.beta}{indices of beta (fixed-effects or coefficients) being tested.}
-#'	  \item{index.theta}{indices of theta (variance components) being tested.}
-#'    \item{method}{the method, either REML or ML, for estimating the LMM parameters (fixed effects and variance components).}
-#'	  \item{statistic}{the values of the score test statistics.}
-#'	  \item{df}{degrees of freedom.}
-#'	  \item{p.value}{the p-values for the score tests.}
+#' @return A list with the following components:
+#'	  \item{index.beta}{the indices of the fixed effects tested.}
+#'	  \item{index.theta}{the indices of the variance components tested.}
+#'    \item{method}{the estimation method, \code{"REML"} or \code{"ML"}.}
+#'	  \item{statistic}{a vector of the score statistics, one per feature.}
+#'	  \item{df}{the degrees of freedom.}
+#'	  \item{p.value}{a vector of the p-values, or \code{NULL} if \code{output.p.value = FALSE}.}
+#'
+#' @details
+#' Given \eqn{\beta} and \eqn{\theta} under \eqn{H_0}, \code{scoretest} computes the score
+#' \deqn{u=
+#' \begin{bmatrix}
+#' \frac{\partial\log L}{\partial\beta}\\
+#' \frac{\partial\log L}{\partial\theta}
+#' \end{bmatrix}}
+#' and the block-diagonal Fisher information matrix
+#' \deqn{F =
+#' \begin{bmatrix}
+#' Var\big (\frac{\partial\log L}{\partial\beta}\big ) & \mathbf{0}\\
+#' \mathbf{0} & Var\big (\frac{\partial\log L}{\partial\theta}\big )
+#' \end{bmatrix}}
+#' of the full model. The score statistic is \eqn{u^T F^{-1} u}, which has an asymptotic chi-square distribution with \code{df} degrees of freedom under \eqn{H_0}.
+#' The score of the nuisance parameters is zero at their null estimates.
+#'
+#' For many tests against the same null model (e.g., one test per genetic variant), fit the null model once and update only the rows and columns of the summary-level data
+#' that involve the tested predictor (\code{XX}, \code{XY} and \code{ZX}).
+#'
+#' @seealso \code{\link{lrtest}} and \code{\link{waldtest}} for the other two classical tests; \code{\link{computeSS}} for the summary-level data.
 #'
 #' @importFrom MASS ginv
 #' @importFrom stats pchisq
 #' @import Matrix
 #'
-#' @seealso \code{\link{lmm}}, \code{\link{lmmfit}}, and \code{\link{flashmm}}
-#'
-#' @details
-#' Given fixed effects, \eqn{\beta}, and variance components, \eqn{\theta}, compute
-#' score,
-#' \deqn{u=
-#' \begin{bmatrix}
-#' \partial(logL)/\partial\beta\\
-#' \partial(logL)/\partial\theta
-#' \end{bmatrix}}
-#' and Fisher information matrix (FIM),
-#' \deqn{V=
-#' \begin{bmatrix}
-#' Var(\partial logL/\partial\beta) & \mathbf{0}\\
-#' \mathbf{0} & Var(\partial logL/\partial\theta)
-#' \end{bmatrix}}
-#' The score test statistic is given by \eqn{u^TV^{-1}u}.
-#'
 #' @examples
-#' #Generate data.
-#' #y = beta0 + beta1*x + b0*[subject] + [b1=0]*[subject]*x + e
+#' #Generate data:
+#' #y = beta0 + beta1*x + b0[subject] + b1[subject]*x + e, with b1 = 0
 #' set.seed(2026)
 #' n <- 200
 #' ngrp <- 20
@@ -75,105 +84,57 @@
 #' b0 <- rnorm(ngrp, sd = 0.7)
 #' dat$y <- 0.5 + 0.1*dat$x + b0[dat$subject] + rnorm(n)
 #'
-#' ##Testing the fixed effect of slope, x
-#' method <- "ML"
-#' #Null model
-#' fixed0 <- ~ 1
-#' random0 <- ~ 0 + subject
-#' fit0 <- flashmm("y", fixed = fixed0, random = random0, data = dat, method = method)
-#' #Full model
-#' fixed1 <- ~ x
-#' random1 <- random0
-#' fit1 <- flashmm("y", fixed = fixed1, random = random1, data = dat, method = method, output.FIM = TRUE)
+#' ##Test the fixed effect of the slope, x
+#' #Null model (ML)
+#' fit0 <- flashmm("y", fixed = ~ 1, random = ~ 0 + subject, data = dat, method = "ML")
 #'
-#' #Score test
-#' #Data: Y, X, Z
+#' #Full-model data: X = [X_null, X_test]
 #' Y <- dat$y
-#' X <- model.matrix(fixed1, data = dat)
-#' Z <- model.matrix(random1, data = dat)
+#' X <- model.matrix(~ x, data = dat)
+#' Z <- model.matrix(~ 0 + subject, data = dat)
 #' d <- ncol(Z)
 #'
-#' index.beta <- 2
-#' beta <- numeric(ncol(X))
-#' #estimated fixed effect in null model (nuisance parameter)
-#' beta[-index.beta] <- fit0$coef
-#' #estimated random-effects variance in null model (nuisance parameter)
+#' #Parameters under H0: beta = (beta0_null, 0), theta = theta_null
+#' beta <- c(fit0$coef, 0)
 #' theta <- fit0$theta
-#' df <- length(index.beta)
-#' type <- "fixed"
+#' scoretest(Y, X, Z, d = d, beta = beta, theta = theta, df = 1,
+#'           method = fit0$method, type = "fixed")
 #'
-#' scoretest(Y, X, Z, d = d, beta = beta, theta = theta, df = df, method = fit0$method, type = type)
-#' lrtest(fit1, fit0)
-#' waldtest(fit1, index.beta = index.beta)
-#'
-#' #Use summary-level data
+#' #The same test from summary-level data
 #' SS <- computeSS(X, Y, Z)
-#' scoretest(summarydata = SS, d = d, beta = beta, theta = theta, df = df, method = fit0$method, type = type)
-
-#' ##Testing the random effect of slope, x:subject
-#' #method <- "REML"
-#' #Null model
-#' fixed0 <- ~ x
-#' random0 <- ~ 0 + subject
-#' fit0 <- flashmm("y", fixed = fixed0, random = random0, data = dat, method = method)
-#' #Full model
-#' fixed1 <- fixed0
-#' random1 <- list(random0, ~ 0 + x:subject)
-#' fit1 <- flashmm("y", fixed = fixed1, random = random1, data = dat, method = method, output.FIM = TRUE)
+#' scoretest(summarydata = SS, d = d, beta = beta, theta = theta, df = 1,
+#'           method = fit0$method, type = "fixed")
 #'
-#' #Score test
-#' #data: Y, X, Z
-#' Y <- dat$y
-#' X <- model.matrix(fixed1, data = dat)
-#' Z1 <- model.matrix(random1[[1]], data = dat)
-#' Z2 <- model.matrix(random1[[2]], data = dat)
+#' #Compare with LRT and Wald test
+#' fit1 <- flashmm("y", fixed = ~ x, random = ~ 0 + subject, data = dat,
+#'                 method = "ML", output.FIM = TRUE)
+#' lrtest(fit1, fit0)
+#' waldtest(fit1, index.beta = 2)
+#'
+#' ##Test the variance of the random slope, x:subject
+#' #Null model (REML)
+#' fit0 <- flashmm("y", fixed = ~ x, random = ~ 0 + subject, data = dat, method = "REML")
+#'
+#' #Full-model data: Z = [Z_null, Z_test]
+#' X <- model.matrix(~ x, data = dat)
+#' Z1 <- model.matrix(~ 0 + subject, data = dat)
+#' Z2 <- model.matrix(~ 0 + x:subject, data = dat)
 #' Z <- cbind(Z1, Z2)
 #' d <- c(ncol(Z1), ncol(Z2))
 #'
-#' #estimated fixed effect in null model (nuisance parameter)
+#' #Parameters under H0: theta = (theta1_null, 0, theta0_null)
 #' beta <- fit0$coef
-#' index.theta <- 2
-#' theta <- numeric(length(d) + 1)
-#' #estimated random-effects variance in null model (nuisance parameter)
-#' theta[-index.theta] <- fit0$theta
-#' df <- length(index.theta)
-#' type <- "random"
+#' theta <- c(fit0$theta[1, ], 0, fit0$theta[2, ])
+#' scoretest(Y, X, Z, d = d, beta = beta, theta = theta, df = 1,
+#'           method = fit0$method, type = "random")
 #'
-#' scoretest(Y, X, Z, d = d, beta = beta, theta = theta, df = df, method = fit0$method, type = type)
-#' lrtest(fit1, fit0)
-#' waldtest(fit1, index.theta = index.theta)
-#'
-#' ##Testing both fixed and random effects of the slope
-#' #Null model
-#' fixed0 <- ~ 1
-#' random0 <- ~ 0 + subject
-#' fit0 <- flashmm("y", fixed = fixed0, random = random0, data = dat, method = method)
-#' #Full model
-#' fixed1 <- ~ x
-#' random1 <- list(random0, ~ 0 + x:subject)
-#' fit1 <- flashmm("y", fixed = fixed1, random = random1, data = dat, method = method, output.FIM = TRUE)
-#'
-#' Y <- dat$y
-#' X <- model.matrix(fixed1, data = dat)
-#' Z1 <- model.matrix(random1[[1]], data = dat)
-#' Z2 <- model.matrix(random1[[2]], data = dat)
-#' Z <- cbind(Z1, Z2)
-#' d <- c(ncol(Z1), ncol(Z2))
-#'
-#' beta <- numeric(ncol(X))
-#' index.beta <- 2
-#' #estimated fixed effect in null model (nuisance parameter)
-#' beta[-index.beta] <- fit0$coef
-#' theta <- numeric(length(d) + 1)
-#' index.theta <- 2
-#' #estimated random-effects variance in null model (nuisance parameter)
-#' theta[-index.theta] <- fit0$theta
-#' df <- length(index.beta) + length(index.theta)
-#' type <- "both"
-#'
-#' scoretest(Y, X, Z, d = d, beta = beta, theta = theta, df = df, method = fit0$method, type = type)
-#' lrtest(fit1, fit0)
-#' waldtest(fit1, index.beta = index.beta, index.theta = index.theta)
+#' ##Test the fixed and random effects of the slope jointly (df = 2)
+#' fit0 <- flashmm("y", fixed = ~ 1, random = ~ 0 + subject, data = dat, method = "ML")
+#' X <- model.matrix(~ x, data = dat)
+#' beta <- c(fit0$coef, 0)
+#' theta <- c(fit0$theta[1, ], 0, fit0$theta[2, ])
+#' scoretest(Y, X, Z, d = d, beta = beta, theta = theta, df = 2,
+#'           method = fit0$method, type = "both")
 #'
 #' @export
 scoretest <- function(Y, X, Z, d, beta, theta, df, summarydata = NULL, nBlocks = NULL, method = c("REML", "ML"), type = c("both", "fixed", "random"), output.p.value = TRUE, verbose = TRUE)

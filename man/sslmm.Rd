@@ -2,38 +2,42 @@
 % Please edit documentation in R/sslmm.R
 \name{sslmm}
 \alias{sslmm}
-\title{Computing Summary-level Data from Individual-level Data}
+\title{Compute Summary-Level Data (Superseded)}
 \usage{
 sslmm(X, Y, Z, nBlocks = ceiling((ncol(Y) * 1e-08) * nrow(Y)))
 }
 \arguments{
-\item{X}{A design matrix for fixed effects, with rows corresponding to the columns of Y.}
+\item{X}{a design matrix for the fixed effects, with rows corresponding to the columns of \code{Y}.}
 
-\item{Y}{A features-by-samples matrix of responses (genes-by-cells matrix of gene expressions for scRNA-seq).}
+\item{Y}{a features-by-samples matrix of responses (e.g., a genes-by-cells expression matrix).}
 
-\item{Z}{A design matrix for random effects, with rows corresponding to the columns of Y.}
+\item{Z}{a design matrix for the random effects, with rows corresponding to the columns of \code{Y}.}
 
-\item{nBlocks}{Number of the blocks, which a big data is subdivided into, used for reducing the storage in computing the summary statistics that are computed from a block of data. The default value may not be adequate. If encountering the error: vector memory limit reached, you should increase the nBlocks value to avoid the issue.}
+\item{nBlocks}{the number of blocks into which the rows of \code{Y} are divided, to reduce memory usage.
+Defaults to \code{ceiling((ncol(Y)*1e-08)*nrow(Y))}. If the error "vector memory limit reached" occurs, increase \code{nBlocks}.
+The result does not depend on \code{nBlocks}.}
 }
 \value{
-A list of summary statistics:
-XX, XY, ZX, ZY, ZZ, Ynorm and n.
+A list with components \code{n}, \code{XX}, \code{XY}, \code{ZX}, \code{ZY}, \code{ZZ} and \code{Ynorm}, as defined above.
 }
 \description{
-sslmm can be used to compute the summary statistics (summary-level data) for \code{\link{lmm}} function, defined as
+\strong{Superseded:} \code{sslmm} is superseded by \code{\link{computeSS}}, which gives the same result and also accepts a single response vector.
+\code{sslmm} is kept for backward compatibility, but new code should use \code{computeSS}.
+
+\code{sslmm} computes the summary-level data (summary statistics) used by \code{\link{lmm}}:
 \itemize{
-\item XX = t(X)\%*\%X
-\item XY = t(X)\%*\%t(Y)
-\item ZX = t(Z)\%*\%X
-\item ZY = t(Z)\%*\%t(Y)
-\item ZZ = t(Z)\%*\%Z
-\item Ynorm = rowSums(Y*Y)
-\item n = nrow(X)
+\item \code{XX = t(X)\%*\%X}
+\item \code{XY = t(X)\%*\%t(Y)}
+\item \code{ZX = t(Z)\%*\%X}
+\item \code{ZY = t(Z)\%*\%t(Y)}
+\item \code{ZZ = t(Z)\%*\%Z}
+\item \code{Ynorm = rowSums(Y*Y)}
+\item \code{n = nrow(X)}
 }
 }
 \examples{
-n <- 1e3
 set.seed(2024)
+n <- 1e3
 p <- 2
 X <- matrix(rnorm(p*n), n, p)
 colnames(X) <- paste0("X", 1:ncol(X))
@@ -43,13 +47,10 @@ rownames(Y) <- paste0("Y", 1:nrow(Y))
 q <- 4
 Z <- gl(q, n/q, labels = letters[1:q])
 Z <- model.matrix(~ 0 + Z)
-sslmm(X, Y, Z)
+#Use computeSS instead; it returns the same result.
+identical(sslmm(X, Y, Z), computeSS(X, Y, Z))
 
-s1 <- sslmm(X, Y, Z, nBlocks = 1)
-s2 <- sslmm(X, Y, Z, nBlocks = 2)
-s3 <- sslmm(X, Y, Z, nBlocks = 3)
-
-identical(s1, s2)
-identical(s2, s3)
-
+}
+\seealso{
+\code{\link{computeSS}}, the recommended replacement; \code{\link{lmm}}
 }

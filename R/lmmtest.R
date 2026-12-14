@@ -1,18 +1,39 @@
-#' Testing Fixed Effects and Contrasts of the Fixed Effects
+#' t-Tests of Fixed Effects and Their Contrasts
 #'
-#' @description lmmtest is used to test fixed effects or contrasts of fixed effects by t-statistic.
-
-#' @param fit Output of \code{\link{lmmfit}} or \code{\link{lmm}}, which contains
-#' coef (estimates of fixed effects), a matrix with rows representing the fixed effects and columns the different response variables in the model,
-#' cov (covariance matrix of the fixed effects), an array of three dimensions for different response variables in the model,
-#' df (residual degree of freedom in the linear model).
-#' @param index A vector of integers or characters indicating which fixed effects are to be tested. By default index consists of all of the fixed effects. Ignored if contrast is not NULL.
-#' @param contrast A matrix with columns corresponding to contrasts of the fixed effects to be tested.
-#' @param alternative A character string specifying the alternative hypothesis, one of "two.sided", "greater" or "less".
+#' @description
+#' \code{lmmtest} tests the fixed effects, or linear contrasts of the fixed effects, of a fitted linear mixed-effects model by t-statistics,
+#' separately for each feature (response).
 #'
-#' @return A matrix of coefficients, t-values and p-values, in which the rows correspond to the features and the columns the fixed effects (covariates). .
+#' @param fit a model fitted by \code{\link{flashmm}}, \code{\link{lmmfit}} or \code{\link{lmm}} with \code{output.cov = TRUE} (the default).
+#' The components \code{coef}, \code{cov} and \code{df} are used.
+#' @param index a vector of integers or character strings (row names of \code{fit$coef}) indicating which fixed effects are tested.
+#' Defaults to all fixed effects. Ignored if \code{contrast} is given.
+#' @param contrast a matrix with \code{nrow(fit$coef)} rows whose columns are the contrasts of the fixed effects to be tested, e.g., created by \code{\link{contrast.matrix}}.
+#' The column names are used to label the results.
+#' @param alternative a character string specifying the alternative hypothesis, one of \code{"two.sided"} (default), \code{"less"} or \code{"greater"}.
+#'
+#' @return A matrix with one row per feature. For each tested effect or contrast, it has three columns: the estimate (suffix \code{_coef}),
+#' the t-statistic (suffix \code{_t}) and the p-value (suffix \code{_p}). The t-statistics have \code{fit$df} degrees of freedom.
+#'
+#' @seealso \code{\link{contrast.matrix}}; \code{\link{lrtest}}, \code{\link{waldtest}} and \code{\link{scoretest}} for joint tests of several fixed effects and/or variance components.
 #'
 #' @importFrom stats pt
+#'
+#' @examples
+#' set.seed(2024)
+#' n <- 1e3
+#' Y <- matrix(rnorm(5*n), 5, n)
+#' rownames(Y) <- paste0("Gene", 1:nrow(Y))
+#' data <- data.frame(trt = sample(c("A", "B", "C"), n, replace = TRUE),
+#'                    sam = paste0("S", sample.int(10, n, replace = TRUE)))
+#' fit <- flashmm(Y, ~ 0 + trt, ~ 0 + sam, data = data)
+#'
+#' #Test all fixed effects
+#' lmmtest(fit)
+#'
+#' #Test contrasts between treatments
+#' contrast <- contrast.matrix(c(BvsA = "trtB - trtA", CvsA = "trtC - trtA"), rownames(fit$coef))
+#' lmmtest(fit, contrast = contrast)
 #'
 #' @export
 lmmtest <- function(fit, index, contrast = NULL, alternative = c("two.sided", "less", "greater")){

@@ -2,24 +2,29 @@
 % Please edit documentation in R/contrast.matrix.R
 \name{contrast.matrix}
 \alias{contrast.matrix}
-\title{Construct Contrast Matrix}
+\title{Construct a Contrast Matrix}
 \usage{
 contrast.matrix(contrast, model.matrix.names)
 }
 \arguments{
-\item{contrast}{A vector of character strings specifying the various comparisons, which are the expressions constituted by model.matrix.names.}
+\item{contrast}{a (named) character vector of expressions defining the contrasts in terms of \code{model.matrix.names},
+e.g., \code{c(AvsB = "A-B", AvsBCD = "A-(B+C+D)/3")}. The names, if given, become the column names of the result.}
 
-\item{model.matrix.names}{Column names of model (design) matrix.}
+\item{model.matrix.names}{the column names of the model (design) matrix, e.g., \code{rownames(fit$coef)}. They must be unique.}
 }
 \value{
-Matrix which columns correspond to contrasts.
+A numeric matrix with one row per element of \code{model.matrix.names} and one column per contrast.
 }
 \description{
-Construct the contrast matrix to make various comparsions of different treatments.
+\code{contrast.matrix} constructs a contrast matrix from character expressions in the column names of a model (design) matrix,
+e.g., to compare treatments. The result can be passed to \code{\link{lmmtest}} or, as \code{contrast.beta}, to \code{\link{waldtest}}.
 }
 \examples{
 model_variables <- c("A", "B", "C", "D")
-contrast <- c("AvsB" = "A-B", "AvsC" = "A-C", 'AvsB.C.D'= "A-(B+C+D)/3")
+contrast <- c("AvsB" = "A-B", "AvsC" = "A-C", "AvsB.C.D" = "A-(B+C+D)/3")
 contrast.matrix(contrast, model_variables)
 
+}
+\seealso{
+\code{\link{lmmtest}}, \code{\link{waldtest}}
 }

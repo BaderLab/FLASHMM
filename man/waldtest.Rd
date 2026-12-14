@@ -16,39 +16,51 @@ waldtest(
 )
 }
 \arguments{
-\item{fit}{model object fitted by \code{\link{flashmm}}, \code{\link{lmmfit}} or \code{\link{lmm}} with output.FIM = TRUE.}
+\item{fit}{a model fitted by \code{\link{flashmm}}, \code{\link{lmmfit}} or \code{\link{lmm}} with \code{output.FIM = TRUE}.}
 
-\item{index.beta}{indices of beta (fixed-effects or coefficients) being tested.}
+\item{index.beta}{a vector of indices (rows of \code{fit$coef}) of the fixed effects to be tested. Ignored if \code{contrast.beta} is given.}
 
-\item{index.theta, }{indices of theta (variance components) being tested.}
+\item{index.theta}{a vector of indices (rows of \code{fit$theta}, from 1 to \eqn{k}) of the random-effects variance components to be tested. Ignored if \code{contrast.theta} is given.}
 
-\item{contrast.beta}{a matrix with columns corresponding to contrasts of the fixed-effects being tested. The contrast matrix has the same number of rows as the coefficient matrix, fit$coef.
-index.beta is ignored if contrast.beta is not NULL. If both index.beta and contrast.beta are NULL, test either only the random effects or both fixed and random effects (the default), depending on index.theta and contrast.theta.}
+\item{contrast.beta}{a matrix with \code{nrow(fit$coef)} rows whose columns are the contrasts of the fixed effects to be tested.}
 
-\item{contrast.theta}{a matrix with columns corresponding to contrasts of the random-effects variance components being tested. The contrast matrix has the same number of rows as the variance components matrix, fit$theta.
-index.theta is ignored if contrast.theta is not NULL.}
+\item{contrast.theta}{a matrix with \code{nrow(fit$theta)} rows whose columns are the contrasts of the variance components to be tested.}
 
-\item{beta.H0}{the values of beta or its contrast under H0. Defaults to a vector of zeros.}
+\item{beta.H0}{the values of the tested fixed effects or their contrasts under \eqn{H_0}. Defaults to zeros.}
 
-\item{theta.H0}{the values of theta or its contrast under H0. Defaults to a vector of zeros.}
+\item{theta.H0}{the values of the tested variance components or their contrasts under \eqn{H_0}. Defaults to zeros.}
 
-\item{output.p.value}{a logical scalar. Defaults to TRUE. If FALSE, the test p-values are not returned.}
+\item{output.p.value}{a logical scalar. If \code{TRUE} (default), return the p-values.}
 }
 \value{
-A list containing the following components:
-  \item{contrast.beta}{contrasts of fixed-effects.}
-  \item{contrast.theta}{contrasts of random-effects variance components.}
-  \item{statistic}{the values of Wald test statistics.}
-  \item{df}{degrees of freedom.}
-  \item{p.value}{the p-values for the Wald test.}
+A list with the following components:
+  \item{contrast.beta}{the contrast matrix of the fixed effects tested, or \code{NULL}.}
+  \item{contrast.theta}{the contrast matrix of the variance components tested, or \code{NULL}.}
+  \item{statistic}{a vector of the Wald statistics, one per feature.}
+  \item{df}{the degrees of freedom, i.e., the total number of columns of \code{contrast.beta} and \code{contrast.theta}.}
+  \item{p.value}{a vector of the p-values, or \code{NULL} if \code{output.p.value = FALSE}.}
 }
 \description{
-Wald test for testing a subset of fixed effects (beta) and/or variance components of random effects (theta) based on the asymptotic chi-square distribution.
-Note that the asymptotic chi-square Wald tests for random-effects variances are often anti-conservative for the following reasons: (1) they ignore uncertainty in the variance estimates, and (2) the effective sample size is determined by the number of clusters rather than the total number of observations.
+\code{waldtest} performs Wald tests of a subset, or linear contrasts, of the fixed effects (\eqn{\beta}) and/or variance components (\eqn{\theta}),
+separately for each feature (response), using only the full model.
+The test statistic is referred to a chi-square distribution whose degrees of freedom equal the number of constraints tested.
+}
+\details{
+For \eqn{H_0: A^T\beta = \beta_{H_0}}, the Wald statistic is \eqn{s^T(A^T F_\beta^{-1} A)^{-1}s} with \eqn{s = A^T\hat\beta - \beta_{H_0}},
+where \eqn{F_\beta} is the Fisher information matrix \code{fit$FIM.beta}; tests of the variance components use \code{fit$FIM.theta} in the same way.
+When both fixed effects and variance components are tested, the two statistics are added, because the Fisher information matrix is block diagonal.
+
+If none of \code{index.beta}, \code{index.theta}, \code{contrast.beta} and \code{contrast.theta} is given, all fixed effects and all random-effects variance components are tested jointly.
+Otherwise, only the parameters specified are tested; e.g., giving only \code{index.beta} tests fixed effects only.
+
+Because FLASHMM allows negative variance components, \eqn{\theta_i = 0} is an interior point of the parameter space, so the Wald test of \eqn{H_0: \theta_i = 0} is not a boundary problem.
+The Wald test of variance components can still be anti-conservative in small samples, because the precision of a variance estimate
+is determined by the number of levels (e.g., subjects) of the random effect rather than by the number of observations.
+The likelihood ratio test (\code{\link{lrtest}}) or score test (\code{\link{scoretest}}) may then be preferable.
 }
 \examples{
-#Generate data
-#y = beta0 + beta1*x + b0*[subject] + [b1=0]*[subject]*x + e
+#Generate data:
+#y = beta0 + beta1*x + b0[subject] + b1[subject]*x + e, with b1 = 0
 set.seed(2026)
 n <- 200
 ngrp <- 20
@@ -58,46 +70,24 @@ dat <- data.frame(
 b0 <- rnorm(ngrp, sd = 0.7)
 dat$y <- 0.5 + 0.1*dat$x + b0[dat$subject] + rnorm(n)
 
-##Testing the fixed effect of slope, x
-method <- "ML"
-#Null model
-fixed0 <- ~ 1
-random0 <- ~ 0 + subject
-fit0 <- flashmm("y", fixed = fixed0, random = random0, data = dat, method = method)
-#Full model
-fixed1 <- ~ x
-random1 <- random0
-fit1 <- flashmm("y", fixed = fixed1, random = random1, data = dat, method = method, output.FIM = TRUE)
+##Test the fixed effect of the slope, x: beta[2]
+fit1 <- flashmm("y", fixed = ~ x, random = ~ 0 + subject, data = dat,
+                method = "ML", output.FIM = TRUE)
+waldtest(fit1, index.beta = 2)
 
-lrtest(fit1, fit0)
+##Test the variance of the random slope, x:subject: theta[2]
+fit1 <- flashmm("y", fixed = ~ x, random = list(~ 0 + subject, ~ 0 + x:subject),
+                data = dat, method = "REML", output.FIM = TRUE)
+waldtest(fit1, index.theta = 2)
 
-#slope: beta1 = beta[2], the second coefficient
-index.beta <- 2
-waldtest(fit1, index.beta = index.beta)
+##Test the fixed and random effects of the slope jointly (df = 2)
+waldtest(fit1, index.beta = 2, index.theta = 2)
 
-##Testing the random effect of slope, x:subject
-method <- "REML"
-#Null model
-fixed0 <- ~ x
-random0 <- ~ 0 + subject
-fit0 <- flashmm("y", fixed = fixed0, random = random0, data = dat, method = method)
-#Full model
-fixed1 <- fixed0
-random1 <- list(random0, ~ 0 + x:subject)
-fit1 <- flashmm("y", fixed = fixed1, random = random1, data = dat, method = method, output.FIM = TRUE)
-
-lrtest(fit1, fit0)
-
-#variance of random slope: theta[2]
-index.theta <- 2
-waldtest(fit1, index.theta = index.theta)
-
-##Testing both fixed and random effects of the slope
-index.beta <- 2
-index.theta <- 2
-waldtest(fit1, index.beta = index.beta, index.theta = index.theta)
+##Test H0: beta[2] = 0.1
+waldtest(fit1, index.beta = 2, beta.H0 = 0.1)
 
 }
 \seealso{
-\code{\link{lmm}}, \code{\link{lmmfit}}, and \code{\link{flashmm}}
+\code{\link{lrtest}} and \code{\link{scoretest}} for the other two classical tests;
+\code{\link{contrast.matrix}} for constructing contrasts; \code{\link{lmmtest}} for t-tests.
 }

@@ -2,34 +2,37 @@
 % Please edit documentation in R/computeSS.R
 \name{computeSS}
 \alias{computeSS}
-\title{Computing Summary-level Data from Individual-level Data}
+\title{Compute Summary-Level Data from Individual-Level Data}
 \usage{
 computeSS(X, Y, Z, nBlocks = NULL)
 }
 \arguments{
-\item{X}{a design matrix for fixed effects, with rows corresponding to the columns of Y.}
+\item{X}{a design matrix for the fixed effects, with rows corresponding to the columns of \code{Y}.}
 
-\item{Y}{a vector or features-by-samples matrix of responses (genes-by-cells matrix of gene expressions for scRNA-seq).}
+\item{Y}{a numeric vector of one response, or a features-by-samples matrix of responses (e.g., a genes-by-cells expression matrix).}
 
-\item{Z}{a design matrix for random effects, with rows corresponding to the columns of Y.}
+\item{Z}{a design matrix for the random effects, with rows corresponding to the columns of \code{Y}.}
 
-\item{nBlocks}{the number of blocks into which large datasets are subdivided to reduce memory usage when computing summary statistics. The default value, nBlocks = ceiling((ncol(Y)*1e-08)*nrow(Y)), may not be adequate. If encountering the error: vector memory limit reached, you should increase the nBlocks value to avoid the issue.}
+\item{nBlocks}{the number of blocks into which the rows of \code{Y} are divided, to reduce memory usage.
+If \code{NULL} (default), \code{nBlocks = ceiling((ncol(Y)*1e-08)*nrow(Y))}. If the error "vector memory limit reached" occurs, increase \code{nBlocks}.
+The result does not depend on \code{nBlocks}.}
 }
 \value{
-A list of summary statistics:
-XX, XY, ZX, ZY, ZZ, Ynorm, and n.
+A list with components: \code{n}, \code{XX}, \code{XY}, \code{ZX}, \code{ZY}, \code{ZZ} and \code{Ynorm}, as defined above.
 }
 \description{
-computeSS can be used to compute the summary statistics (summary-level data) for \code{\link{lmm}} function, defined as
+\code{computeSS} computes the summary-level data (summary statistics) used by \code{\link{lmm}} and \code{\link{scoretest}}:
 \itemize{
-\item XX = t(X)\%*\%X
-\item XY = t(X)\%*\%t(Y)
-\item ZX = t(Z)\%*\%X
-\item ZY = t(Z)\%*\%t(Y)
-\item ZZ = t(Z)\%*\%Z
-\item Ynorm = rowSums(Y*Y)
-\item n = nrow(X)
+\item \code{XX = t(X)\%*\%X}
+\item \code{XY = t(X)\%*\%t(Y)}
+\item \code{ZX = t(Z)\%*\%X}
+\item \code{ZY = t(Z)\%*\%t(Y)}
+\item \code{ZZ = t(Z)\%*\%Z}
+\item \code{Ynorm = rowSums(Y*Y)}
+\item \code{n = nrow(X)}
 }
+The summary-level data have dimensions that do not depend on the number of samples, so they can be stored, shared and reused
+(e.g., when individual-level data cannot be shared) to fit LMMs without the individual-level data.
 }
 \examples{
 set.seed(2024)
@@ -45,9 +48,12 @@ Z <- gl(q, n/q, labels = letters[1:q])
 Z <- model.matrix(~ 0 + Z)
 computeSS(X, Y, Z)
 
+#The result does not depend on nBlocks.
 s1 <- computeSS(X, Y, Z, nBlocks = 1)
 s2 <- computeSS(X, Y, Z, nBlocks = 2)
-
 identical(s1, s2)
 
+}
+\seealso{
+\code{\link{lmm}}, \code{\link{scoretest}}
 }

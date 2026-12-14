@@ -1,23 +1,29 @@
-#' Computing Summary-level Data from Individual-level Data
+#' Compute Summary-Level Data from Individual-Level Data
 #'
-#' @description computeSS can be used to compute the summary statistics (summary-level data) for \code{\link{lmm}} function, defined as
+#' @description
+#' \code{computeSS} computes the summary-level data (summary statistics) used by \code{\link{lmm}} and \code{\link{scoretest}}:
 #' \itemize{
-#' \item XX = t(X)\%*\%X
-#' \item XY = t(X)\%*\%t(Y)
-#' \item ZX = t(Z)\%*\%X
-#' \item ZY = t(Z)\%*\%t(Y)
-#' \item ZZ = t(Z)\%*\%Z
-#' \item Ynorm = rowSums(Y*Y)
-#' \item n = nrow(X)
+#' \item \code{XX = t(X)\%*\%X}
+#' \item \code{XY = t(X)\%*\%t(Y)}
+#' \item \code{ZX = t(Z)\%*\%X}
+#' \item \code{ZY = t(Z)\%*\%t(Y)}
+#' \item \code{ZZ = t(Z)\%*\%Z}
+#' \item \code{Ynorm = rowSums(Y*Y)}
+#' \item \code{n = nrow(X)}
 #' }
+#' The summary-level data have dimensions that do not depend on the number of samples, so they can be stored, shared and reused
+#' (e.g., when individual-level data cannot be shared) to fit LMMs without the individual-level data.
 #'
-#' @param X a design matrix for fixed effects, with rows corresponding to the columns of Y.
-#' @param Y a vector or features-by-samples matrix of responses (genes-by-cells matrix of gene expressions for scRNA-seq).
-#' @param Z a design matrix for random effects, with rows corresponding to the columns of Y.
-#' @param nBlocks the number of blocks into which large datasets are subdivided to reduce memory usage when computing summary statistics. The default value, nBlocks = ceiling((ncol(Y)*1e-08)*nrow(Y)), may not be adequate. If encountering the error: vector memory limit reached, you should increase the nBlocks value to avoid the issue.
+#' @param X a design matrix for the fixed effects, with rows corresponding to the columns of \code{Y}.
+#' @param Y a numeric vector of one response, or a features-by-samples matrix of responses (e.g., a genes-by-cells expression matrix).
+#' @param Z a design matrix for the random effects, with rows corresponding to the columns of \code{Y}.
+#' @param nBlocks the number of blocks into which the rows of \code{Y} are divided, to reduce memory usage.
+#' If \code{NULL} (default), \code{nBlocks = ceiling((ncol(Y)*1e-08)*nrow(Y))}. If the error "vector memory limit reached" occurs, increase \code{nBlocks}.
+#' The result does not depend on \code{nBlocks}.
 #'
-#' @return A list of summary statistics:
-#' XX, XY, ZX, ZY, ZZ, Ynorm, and n.
+#' @return A list with components: \code{n}, \code{XX}, \code{XY}, \code{ZX}, \code{ZY}, \code{ZZ} and \code{Ynorm}, as defined above.
+#'
+#' @seealso \code{\link{lmm}}, \code{\link{scoretest}}
 #'
 #' @examples
 #' set.seed(2024)
@@ -33,9 +39,9 @@
 #' Z <- model.matrix(~ 0 + Z)
 #' computeSS(X, Y, Z)
 #'
+#' #The result does not depend on nBlocks.
 #' s1 <- computeSS(X, Y, Z, nBlocks = 1)
 #' s2 <- computeSS(X, Y, Z, nBlocks = 2)
-#'
 #' identical(s1, s2)
 #'
 #' @import Matrix
