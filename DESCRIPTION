@@ -1,6 +1,6 @@
 Package: FLASHMM
 Title: Fast and Scalable Linear Mixed-Effects Model Fitting and Testing
-Version: 1.3.0
+Version: 2.0.0
 Authors@R: c(
   person("Changjiang", "Xu", email = "changjiang.xu@utoronto.ca", role = c("aut", "cre")),
   person("Delaram", "Pouyabahar", email = "d.pouyabahar@mail.utoronto.ca", role = "ctb"),
@@ -33,4 +33,4 @@ Suggests:
 VignetteBuilder: knitr
 URL: https://github.com/BaderLab/FLASHMM
 BugReports: https://github.com/BaderLab/FLASHMM/issues
-Config/roxygen2/version: 8.0.0
+Config/roxygen2/version: 8.1.2

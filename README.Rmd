@@ -21,15 +21,15 @@ knitr::opts_chunk$set(
 
 FLASH-MM (R package **FLASHMM**) is a fast and scalable method for fitting and testing linear mixed-effects models (LMMs) when many responses share the same design [[1]](#references). It fits an LMM to every response, such as every gene in a single-cell study or every trait in a genetic study, and tests fixed effects and variance components with t, likelihood ratio, Wald and score tests.
 
-FLASHMM works from **summary-level data** rather than the individual-level data. Once the summary statistics are computed in one pass over the data, the cost of fitting each response depends on the numbers of fixed and random effects, not on the number of observations. This keeps run time and memory low, and the summary statistics can be computed in blocks for very large datasets.
+FLASHMM works from **summary-level data** rather than individual-level data. Once the summary statistics are computed in one pass over the data, the cost of fitting each response depends on the numbers of fixed and random effects, not on the number of observations. This keeps run time and memory low, and the summary statistics can be computed in blocks for very large datasets.
 
 Typical applications include:
 
 * **Single-cell differential expression (DE)**, with genes as responses and cells nested in samples;
-* **Genome-wide association studies (GWAS)**, testing each genetic variant while accounting for relatedness, with the null model fitted only once;
+* **Genome-wide association studies (GWAS)**, testing each genetic variant, or sets of variants such as genes, while accounting for relatedness, with the null model fitted only once;
 * Any other setting with many outcomes, clustered or repeated measurements and a common design, such as bulk or spatial transcriptomics, proteomics or longitudinal studies.
 
-If you use FLASH-MM in your research, please cite [[1]](#references).
+The package vignette gives a user guide, worked examples of single-cell DE analysis and GWAS, and the methods and algorithms; see [Installation](#installation) for how to open it. If you use FLASH-MM in your research, please cite [[1]](#references).
 
 ## Model
 
@@ -52,7 +52,7 @@ $$
 X^\top X, \quad X^\top y, \quad Z^\top X, \quad Z^\top y, \quad Z^\top Z, \quad y^\top y, \quad n.
 $$
 
-With many responses $y_1, \ldots, y_m$ sharing the same design, such as genes, $X^\top X$, $Z^\top X$ and $Z^\top Z$ are computed once, and only $X^\top y_j$, $Z^\top y_j$ and $y_j^\top y_j$ differ between responses. In the R functions, the variance components $\theta_i := \sigma_i^2$ are returned in `fit$theta`, with rows `var1`, ..., `vark` for $\sigma_1^2, \ldots, \sigma_k^2$ and `var0` for $\sigma_0^2$.
+With many responses $y_1, \ldots, y_m$ sharing the same design, such as genes, $X^\top X$, $Z^\top X$ and $Z^\top Z$ are computed once, and only $X^\top y_j$, $Z^\top y_j$ and $y_j^\top y_j$ differ between responses. In the R functions, the variance components $\theta_i := \sigma_i^2$, $i = 0, 1, \ldots, k$, are returned in `fit$theta`, with rows `var1`, ..., `vark` for $\sigma_1^2, \ldots, \sigma_k^2$ and `var0` for the residual variance $\sigma_0^2$.
 
 **Variance components may be negative.** FLASHMM does not constrain $\theta_i = \sigma_i^2$ ($i = 1, \ldots, k$) to be non-negative; it only requires the covariance matrix $V$ to be positive definite. This holds whenever $\theta_i/\theta_0 > -1/\lambda_{\max}$ for all $i$, where $\lambda_{\max}$ is the largest eigenvalue of $Z^\top Z$ (the lower bound is returned in `fit$varRatioLB`). A zero variance component is therefore an interior point of the parameter space, not a boundary point. Hypothesis tests of $H_0: \sigma_i^2 = 0$ then follow the standard asymptotic theory: the likelihood ratio, Wald and score statistics have the usual chi-square null distributions, with degrees of freedom equal to the number of variance components tested. No chi-square mixtures or simulation-based reference distributions are needed, which makes testing variance components simpler and more efficient, especially when thousands of responses are tested.
 
@@ -67,6 +67,7 @@ With many responses $y_1, \ldots, y_m$ sharing the same design, such as genes, $
 | | `lrtest()` | Likelihood ratio test of fixed effects and/or variance components. |
 | | `waldtest()` | Wald test of fixed effects and/or variance components, including contrasts. |
 | | `scoretest()` | Score test of fixed effects and/or variance components; needs only the null model fit. |
+| | `settest()` | (Development version.) Joint score tests of sets of predictors added to a null model, such as SNPs in genes, or fast tests of each predictor separately. |
 | Utilities | `computeSS()` | Compute summary-level data from individual-level data, in blocks if needed. |
 | | `contrast.matrix()` | Build a contrast matrix from named comparisons. |
 | | `simuRNAseq()` | Simulate multi-sample, multi-cell-type scRNA-seq data. |
@@ -85,7 +86,13 @@ Or the development version from GitHub:
 
 ```{r, eval = FALSE}
 # install.packages("devtools")
-devtools::install_github("BaderLab/FLASHMM")
+devtools::install_github("BaderLab/FLASHMM", build_vignettes = TRUE)
+```
+
+Open the vignette with:
+
+```{r, eval = FALSE}
+vignette("FLASHMM-vignette", package = "FLASHMM")
 ```
 
 ## Quick start
@@ -122,6 +129,7 @@ Besides the t-tests of `lmmtest()`, FLASHMM provides three likelihood-based test
 | Likelihood ratio | `lrtest(fit, fit0)` | Full and null model fits | The usual default when both models can be fitted. |
 | Wald | `waldtest(fit, ...)` | Full model fit with `output.FIM = TRUE` | Tests any subset or linear contrast of parameters from a single fit. |
 | Score | `scoretest(Y, X, Z, ...)` or `scoretest(summarydata = SS, ...)` | Null model estimates and the full design | Only the null model is fitted, so it is the cheapest when many candidate effects are screened, as in GWAS. |
+| Score, many sets | `settest(fit0, Y, X0, Z, d, G, sets)` | Null model fit and the candidate predictors `G` | Tests many sets of new predictors (or each predictor) against one null model, much faster than calling `scoretest()` for each. |
 
 The three tests are asymptotically equivalent and use chi-square reference distributions. Keep these requirements in mind:
 
@@ -129,6 +137,7 @@ The three tests are asymptotically equivalent and use chi-square reference distr
 * **Variance components with `lrtest()`:** REML or ML can be used, provided both models use the same method and the same fixed-effects design.
 * **`waldtest()`** needs the Fisher information matrices, so fit the full model with `output.FIM = TRUE`. Wald tests of variance components can be anti-conservative when there are few clusters.
 * **`scoretest()`** needs the columns of `X` (and `Z`) ordered as `[null, tested]`. Pass the null-model estimates in `beta` and `theta`, with zeros in the positions being tested, and set `df` to the number of tested parameters.
+* **`settest()`** takes the null model fit and its design `X0`, `Z`, plus a matrix `G` of candidate predictors and a list of `sets` of its columns. It returns one joint test per set and response, with degrees of freedom equal to the set size. With `sets = NULL`, each column of `G` is tested on its own.
 
 **Testing a fixed effect.** Is the slope of `x` zero?
 
@@ -239,11 +248,18 @@ res$FDR <- p.adjust(res$LRT, method = "fdr")
 head(res[order(res$LRT), ])
 ```
 
-The joint test finds four DE genes at FDR < 0.05, including Gene49, which the separate t-tests missed after FDR correction across all gene-by-cell-type tests.
+```{r sc-joint-summary, include = FALSE}
+sigj <- rownames(res)[res$FDR < 0.05]
+sigt <- unique(out$gene[out$FDR < 0.05])
+newj <- setdiff(sigj, sigt)
+num <- function(x) c("no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten")[x + 1]
+```
+
+The three tests give similar p-values. The joint LRT finds `r num(length(sigj))` gene`r if (length(sigj) == 1) "" else "s"` at FDR < 0.05, and the t-tests in each cell type find `r num(length(sigt))`.`r if (length(newj)) paste0(" The joint test also finds ", paste(newj, collapse = " and "), ", which the t-tests miss after the FDR correction across all ", nrow(out), " gene-by-cell-type tests.") else ""`
 
 ## Application 2: genome-wide association study
 
-In a GWAS, the phenotype is regressed on each genetic variant in turn, and related individuals make the observations correlated. A random effect for relatedness accounts for this. The score test suits GWAS well: the null model, with covariates and the random effect but no variant, is **fitted only once**. Each variant is then tested by updating only the parts of the summary-level data that involve it ($X^\top X$, $X^\top Y^\top$ and $Z^\top X$), while the costly $Z^\top Z$ and $Z^\top Y^\top$ are computed once.
+In a GWAS, the phenotype is regressed on each genetic variant in turn, and related individuals make the observations correlated. A random effect for relatedness accounts for this. The score test suits GWAS well: the null model, with covariates and the random effect but no variant, is **fitted only once**. Each variant is then tested from the null-model quantities and a few cross-products that involve the variant. `settest()` computes the null-model quantities once and tests all variants, or sets of variants, together.
 
 **Simulate data.** 1,000 siblings in 200 families are genotyped at 1,000 independent SNPs. The phenotype depends on sex, age, five causal SNPs and a shared family effect.
 
@@ -271,56 +287,71 @@ pheno$y <- c(0.3*pheno$sex + 0.01*pheno$age + G[, causal] %*% c(0.4, -0.35, 0.3,
 
 ```{r gwas-null}
 Y <- t(pheno$y)                                  # 1 x n: one trait
+rownames(Y) <- "y"
 X0 <- model.matrix(~ sex + age, data = pheno)
 Z <- model.matrix(~ 0 + family, data = pheno)
 d <- ncol(Z)
 
 fit0 <- lmmfit(Y, X0, Z, d = d, method = "ML")
 fit0$theta                                       # family and residual variances
-SS0 <- computeSS(X0, Y, Z)
 ```
 
-**Score-test every SNP.** For each SNP, append its column to the summary-level data and test its coefficient with df = 1.
+**Score-test every SNP.** With `sets = NULL`, `settest()` tests each column of `G` separately, with df = 1:
 
 ```{r gwas-scan}
-gwas <- t(sapply(1:M, function(j) {
-  g <- G[, j]
-  SS <- SS0
-  SS$XX <- rbind(cbind(SS0$XX, crossprod(X0, g)), cbind(crossprod(g, X0), sum(g^2)))
-  SS$XY <- rbind(SS0$XY, Y %*% g)
-  SS$ZX <- cbind(SS0$ZX, crossprod(Z, g))
-  s <- scoretest(summarydata = SS, d = d, beta = rbind(fit0$coef, 0), theta = fit0$theta,
-                 df = 1, method = "ML", type = "fixed", verbose = FALSE)
-  c(statistic = unname(s$statistic), p = unname(s$p.value))
-}))
-rownames(gwas) <- colnames(G)
+scan <- settest(fit0, Y, X0, Z, d = d, G = G)
+head(scan, 3)
 
 ## Genomic inflation factor (close to 1 when the test is calibrated)
-median(gwas[-causal, "statistic"]) / qchisq(0.5, df = 1)
+median(scan$statistic[-causal]) / qchisq(0.5, df = 1)
 
 ## SNPs passing the Bonferroni threshold
-gwas[gwas[, "p"] < 0.05/M, ]
+scan[scan$p.value < 0.05/M, ]
 ```
 
 ```{r gwas-manhattan, fig.height = 3.5}
-plot(-log10(gwas[, "p"]), pch = 20, cex = 0.6, col = "grey40",
+plot(-log10(scan$p.value), pch = 20, cex = 0.6, col = "grey40",
      xlab = "SNP", ylab = expression(-log[10](p)))
-points(causal, -log10(gwas[causal, "p"]), pch = 19, col = "red")
+points(causal, -log10(scan$p.value[causal]), pch = 19, col = "red")
 abline(h = -log10(0.05/M), lty = 2, col = "blue")
 legend("topleft", c("causal SNP", "Bonferroni threshold"), pch = c(19, NA),
        lty = c(NA, 2), col = c("red", "blue"), bty = "n")
 ```
 
-**Check against the LRT and Wald tests.** Fitting the full model for one SNP gives nearly the same p-value:
+**Check against `scoretest()` and the LRT and Wald tests.** For one SNP, `scoretest()` on the summary-level data with the SNP appended gives the same statistic, and the LRT and Wald tests, which fit the full model, give nearly the same p-value:
 
 ```{r gwas-check}
 j <- causal[1]
-fit1 <- lmmfit(Y, cbind(X0, snp = G[, j]), Z, d = d, method = "ML", output.FIM = TRUE)
-c(score = gwas[j, "p"], LRT = lrtest(fit1, fit0)$p.value,
-  Wald = waldtest(fit1, index.beta = ncol(X0) + 1)$p.value)
+Xj <- cbind(X0, snp = G[, j])
+s <- scoretest(summarydata = computeSS(Xj, Y, Z), d = d, beta = rbind(fit0$coef, 0),
+               theta = fit0$theta, df = 1, method = "ML", type = "fixed", verbose = FALSE)
+c(settest = scan$statistic[j], scoretest = unname(s$statistic))
+
+fit1 <- lmmfit(Y, Xj, Z, d = d, method = "ML", output.FIM = TRUE)
+c(score = scan$p.value[j], LRT = unname(lrtest(fit1, fit0)$p.value),
+  Wald = unname(waldtest(fit1, index.beta = ncol(Xj))$p.value))
 ```
 
-Other relatedness structures fit the same framework. For population samples, $Z$ can hold standardized genotypes of a set of markers, so that $ZZ^\top/M$ is the genomic relationship matrix; the cost then grows with the number of columns of $Z$. With several traits, `Y` holds one row per trait and each `scoretest()` call tests a variant for all traits, as in expression QTL mapping.
+**Test sets of SNPs jointly.** A gene or region may contain several variants with small effects, none of which passes the genome-wide threshold alone. Group the SNPs into sets, here 100 blocks of 10 consecutive SNPs, and test each set with 10 degrees of freedom:
+
+```{r gwas-sets}
+sets <- split(colnames(G), sprintf("set%03d", rep(1:100, each = 10)))
+st <- settest(fit0, Y, X0, Z, d = d, G = G, sets = sets)
+st[st$p.value < 0.05/length(sets), ]
+## Sets that contain a causal SNP
+cset <- sprintf("set%03d", (causal - 1) %/% 10 + 1)
+cset
+```
+
+```{r gwas-sets-summary, include = FALSE}
+sigset <- st$set[st$p.value < 0.05/length(sets)]
+ncs <- sum(cset %in% sigset); nfs <- sum(!sigset %in% cset)
+nsnp <- sum(scan$p.value[causal] < 0.05/M)
+```
+
+`r tools::toTitleCase(num(ncs))` of the five sets with a causal SNP pass the Bonferroni threshold, and `r if (nfs <= 1) paste(num(nfs), "other set does") else paste(num(nfs), "other sets do")`. Here each causal SNP has a large effect on its own, so the single-SNP scan, which found `r if (nsnp == 5) "all five" else paste(num(nsnp), "of the five")`, is more powerful. Joint tests gain power when a set contains several variants with small effects, so the two scans complement each other.
+
+Other relatedness structures fit the same framework. For population samples, $Z$ can hold standardized genotypes of a set of markers, so that $ZZ^\top/M$ is the genomic relationship matrix; the cost then grows with the number of columns of $Z$. With several traits, `Y` holds one row per trait, and `scoretest()` and `settest()` test each variant or set for all traits, as in expression QTL mapping.
 
 ## References
 

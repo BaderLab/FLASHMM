@@ -7,3 +7,7 @@
 ^pkgdown$
 ^cran-comments\.md$
 ^CRAN-SUBMISSION$
+^doc$
+^Meta$
+^\.positai$
+^\.claude$

@@ -35,19 +35,19 @@ Not needed if \code{summarydata} is given.}
 
 \item{d}{a vector \eqn{(d_1, \ldots, d_k)}, where \eqn{d_i} is the number of columns of \eqn{Z_i}, so that \code{sum(d) = ncol(Z)}.}
 
-\item{beta}{a vector or \code{ncol(X)}-by-features matrix of fixed effects under \eqn{H_0}, in the column order of \code{X}:
+\item{beta}{a vector or p-by-features matrix of fixed effects under \eqn{H_0}, in the column order of \code{X}:
 the null model estimates, \eqn{\beta_{null}}, for the columns in \eqn{X_{null}} and
 the null hypothesized values (e.g., zeros), \eqn{\beta_{H_0}} for the columns in \eqn{X_{test}} being tested.
 Note that the pre-specified null hypothesized values can be nonzero.}
 
 \item{theta}{a vector or \eqn{(k+1)}-by-features matrix of variance components under \eqn{H_0},
 consisting of the null model estimates, \eqn{\theta_{null}}, and
-the null hypothesized values (e.g., zeros), \eqn{\theta_{H_0}}, for the components being tested,
+the null hypothesized values (e.g., zeros), \code{theta_H0}, for the components being tested,
 ordered as the components of \code{Z} followed by the residual variance estimated in the null model.
 For example, with \eqn{Z = [Z_{null}, Z_{test}]},
-\code{theta = rbind(fit0$thetaRE, \eqn{\theta_{H_0}}, fit0$thetaRes)}.
-With \eqn{Z=[Z_{test}, Z_{null}]}, \code{theta = rbind(\eqn{\theta_{H_0}}, fit0$theta)}.
-Note that \code{fit0$theta = rbind(fit0$thetaRE, fit0$thetaRes)}. The pre-specified null hypothesized values, \eqn{\theta_{H_0}}, can be nonzero.}
+\code{theta = rbind(fit0$thetaRE, theta_H0, fit0$thetaRes)}.
+With \eqn{Z=[Z_{test}, Z_{null}]}, \code{theta = rbind(theta_H0, fit0$theta)}.
+Note that \code{fit0$theta = rbind(fit0$thetaRE, fit0$thetaRes)}. The pre-specified null hypothesized values, \code{theta_H0}, can be nonzero.}
 
 \item{df}{the degrees of freedom, i.e., the number of fixed effects and variance components tested.}
 

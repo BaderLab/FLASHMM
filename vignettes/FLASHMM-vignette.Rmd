@@ -1,5 +1,5 @@
 ---
-title: "Single-cell differential expression analysis with FLASHMM"
+title: "FLASHMM: Fast and Scalable Linear Mixed-effects Model Fitting and Testing"
 author: "Changjiang Xu, Delaram Pouyabahar, Veronique Voisin, and Gary D. Bader"
 date: '`r format(Sys.Date(), "%B %d, %Y")`'
 output:
@@ -8,10 +8,16 @@ output:
     toc: true
     number_sections: true
 vignette: >
-  %\VignetteIndexEntry{Single-cell differential expression analysis with FLASHMM}
+  %\VignetteIndexEntry{FLASHMM: Fast and Scalable Linear Mixed-effects Model Fitting and Testing}
   %\VignetteEncoding{UTF-8}
   %\VignetteEngine{knitr::rmarkdown}
-abstract: FLASHMM is a package for single-cell differential expression analysis using linear mixed-effects models (LMMs). Mixed-effects models have become a powerful tool in single-cell studies due to their ability to model intra-subject correlation and inter-subject variability. However, classic LMM estimation methods face limitations in computational speed and memory usage when applied to large-scale single-cell transcriptomics data. The FLASHMM package provides a fast and scalable approach to address scalability and memory efficiency in LMM fitting. This vignette describes the methods for LMM estimation and hypothesis testing, as well as the R functions for implementing these methods, and demonstrates the use of the package through an example.
+abstract: |
+  FLASHMM is a package for fitting large-scale linear mixed-effects models by restricted maximum likelihood (REML) or maximum likelihood (ML) using a Fisher scoring algorithm, and for testing their fixed effects and variance components. It works from summary-level data rather than individual-level data, so the cost of fitting does not grow with the number of observations. This keeps run time and memory low. 
+  
+  FLASHMM does not constrain the parameters of variance components to be non-negative; it only requires the covariance matrix to be positive definite. A zero variance component is therefore an interior point of the parameter space, not a boundary point. The hypothesis tests then follow the standard asymptotic theory: likelihood ratio, Wald and score statistics have the usual chi-square null distributions. No chi-square mixtures or simulation-based reference distributions are needed, which makes testing variance components simpler and more efficient, especially when thousands of responses are tested.
+  
+  This vignette introduces the FLASHMM package and its functions, provides guidance on their use, describes the underlying methods and algorithms, and illustrates, through examples, the application of FLASHMM to differential expression analysis of single-cell RNA sequencing (scRNA-seq) and genome-wide association studies (GWAS).
+
 bibliography: reference.bib
 link-citations: yes
 ---
@@ -33,87 +39,110 @@ MathJax = {
 </script>
 ```
 
-# FLASHMM
+# Introduction
 
-## Linear mixed-effects model
+## Overview
 
-Consider the linear mixed-effects model (LMM) as expressed below [@Searle2006]
-\begin{equation}\label{eq:lmm}
-y = X\beta + Zb + \epsilon,
-\end{equation}
-where $y$ is an $n\times 1$ vector of observed responses, $X$ is an $n\times p$ design matrix for fixed effects $\beta$, $Z$ is an $n\times q$ design matrix for random effects $b$, and $\epsilon$ is a vector of residual errors. The term of random effects may be a combination of various components,
+FLASHMM fits the linear mixed-effects model (LMM)
 $$
-Zb = Z_1 b_1 + \cdots + Z_K b_K,
+y = X\beta + Z_1b_1 + \cdots + Z_kb_k + \epsilon,
 $$
-where $Z=[Z_1,\ldots,Z_K]$, $b=[b^T_1,\ldots,b^T_K]^T$, $K$ is the number of random-effect components, and $Z_k$ is an $n\times q_k$ design matrix for the $k$-th random-effect component. The superscript $T$ denotes a transpose of vector or matrix. The basic assumptions are as follows: 
+where $y$ is a vector of $n$ observations of a response, $X$ is the design matrix of the fixed effects $\beta$, $Z_i$ is the design matrix of the $i$-th random-effects component, $b_i \sim N(\mathbf{0}, \sigma^2_iI)$, and $\epsilon \sim N(\mathbf{0}, \sigma^2I)$ is the residual error. [Section 4](#methods-and-algorithms) gives the details. Three features make FLASHMM suited to large studies with many responses:
 
-(1) The design matrix $X$ is of full rank, satisfying conditions of estimability for the parameters; 
-(2) The random vectors $b_k$ and $\epsilon$ are independent and follow a normal distribution, 
-$$b_k \sim N(\mathbf{0}, \sigma^2_k I_{q_k})\quad\text{and}\quad\epsilon \sim N(\mathbf{0}, \sigma^2I_n).$$
+* **Summary-level data.** The parameters are estimated by restricted maximum likelihood (REML, the default) or maximum likelihood (ML) from the cross-products $X^TX$, $X^Ty$, $Z^TX$, $Z^Ty$, $Z^TZ$ and $y^Ty$. After these are computed, the cost of fitting does not depend on the number of observations $n$, and the individual-level data need not be kept in memory.
+* **Many responses at once.** Responses that share a design, such as genes measured in the same cells, are fitted together. $X^TX$, $Z^TX$ and $Z^TZ$ are computed once for all responses.
+* **Standard tests of variance components.** The variance components may take negative values, provided the covariance matrix of $y$ stays positive definite. A zero variance component is then an interior point of the parameter space, so the likelihood ratio, Wald and score tests of variance components follow the usual chi-square distributions, without boundary corrections.
 
-Here $\mathbf{0}$ is a vector of zero elements, $I_n$ is an $n\times n$ identity matrix, and $\sigma^2_k$ and $\sigma^2$ are unknown parameters, called variance components. Assumption (1) implies $p < n$. We also assume $q_k < n$. If $q_k\geq n$, we can use principal component analysis (PCA) to obtain an equivalent LMM with the number of random effects less than $n$. 
+FLASHMM was developed for differential expression analysis of single-cell RNA sequencing (scRNA-seq) data from many subjects [@Xu2026], and the same methods apply to genome-wide association studies (GWAS) and to other data with many responses and clustered or repeated measurements, such as bulk and spatial transcriptomics, proteomics and longitudinal studies.
 
-
-## The fast and scalable algorithm
-
-@HartleyRao1967 developed the maximum likelihood (ML) method for estimating the LMM parameters (fixed effects and variance components). @PattersonThompson1971 proposed a modified maximum likelihood procedure, known as restricted maximum likelihood (REML) method. Estimating the variance components by either ML or REML is a numerical optimization problem. The log-likelihood based gradient methods have been proposed [@Searle2006]. 
-
-We developed a fast and scalable algorithm for implementing the gradient methods based on summary statistics. Let $XX$, $XY$, $ZX$, $ZY$, and $ZZ$ denote a matrix, respectively, which define the summary statistics that are computed from cell-level data $X$, $Y$ and $Z$ as follows: 
-\begin{equation}
-\label{eq:sdata}
-\begin{array}{l}
-XX = X^TX, ~XY = X^TY^T,\\
-ZX = Z^TX, ~ZY = Z^TY^T, ~ZZ = Z^TZ,\\
-Ynorm = [y_1y_1^T, \ldots, y_my_m^T],
-\end{array}
-\end{equation}
-where $Y = [y_1^T, \ldots, y_m^T]^T$ is a $m$-by-$n$ matrix of gene expression profile with each row $y_i$ corresponding to the expression of gene $i$, $i=1,\ldots,m$, $m$ is the number of genes and $n$ is the number of cells (sample size). After the summary statistics are precomputed, the summary statistics based algorithm has a complexity of $O(m(p^3 + q^3))$, which doesn’t depend on the number of cells (sample size $n$). In single-cell differential expression (DE) analysis, the numbers of fixed and random effects, $p$ and $q$, are relatively small. Therefore, the algorithm is fast and scalable, and requires less computer memory. See the Supplementary Material in @Xu2026 for details.
-
-## Functions
-
-The FLASHMM package provides three functions: *lmm*, *lmmfit*, and *flashmm*, for fitting LMMs. The *lmm* function takes summary statistics as input, whereas *lmmfit* and *flashmm* are a wrapper around *lmm* that directly processes cell-level data and computes the summary statistics internally. The *lmmfit* takes the model design matrices as input. Instead the *flashmm* takes the model formulas as input, where the design matrices are generated internally. While *lmmfit* and *flashmm* are easier to use, they have the limitation of higher memory consumption. For extremely large scale data, we can precompute the summary-level data by \eqref{eq:sdata}, and then use *lmm* function to fit LMMs. FLASHMM provides *lmmtest* function to perform statistical test on the fixed effects and the contrasts of the fixed effects. 
-
-In summary, FLASHMM package provides the following main functions.
-
-* *lmm*: fit LMM using summary-level data.
-* *lmmfit*: fit LMM using model design matrices based on cell-level data.
-* *flashmm*: fit LMM using model formulas based on cell-level data.
-* *lmmtest*: perform statistical tests on the fixed effects and their contrasts.
-* *contrast.matrix*: construct a contrast matrix of the fixed effects for various comparisons.
-* *simuRNAseq*: simulate multi-sample multi-cell-type scRNA-seq data.
-
+## Installation
 
 ```{r echo = TRUE, results = "hide", message = FALSE}
-
 ##Install FLASHMM from CRAN.
 # install.packages("FLASHMM")
-##Install FLASHMM from Github.
+##Install the development version from GitHub.
 # devtools::install_github("https://github.com/Baderlab/FLASHMM")
 ##Load the package.
 library(FLASHMM)
 ```
 
+## Functions
+
+| Task | Function | Description |
+| :--- | :--- | :--- |
+| Model fitting | *flashmm* | Fit LMMs from model formulas and individual-level data. |
+| | *lmmfit* | Fit LMMs from design matrices and individual-level data. |
+| | *lmm* | Fit LMMs from summary-level data. |
+| Hypothesis testing | *lmmtest* | t-tests of fixed effects and their contrasts. |
+| | *lrtest* | Likelihood ratio test of fixed effects and/or variance components. |
+| | *waldtest* | Wald test of fixed effects and/or variance components, including contrasts. |
+| | *scoretest* | Score test of fixed effects and/or variance components from the null model estimates. |
+| | *settest* | Joint score tests of sets of predictors, or fast tests of each predictor separately. |
+| Utilities | *computeSS* | Compute the summary-level data from individual-level data. |
+| | *contrast.matrix* | Construct a contrast matrix of the fixed effects. |
+| | *simuRNAseq* | Simulate multi-sample, multi-cell-type scRNA-seq data. |
+
+The *flashmm* and *lmmfit* functions are wrappers around *lmm* that compute the summary-level data internally. *flashmm* takes model formulas and a data frame, and *lmmfit* takes design matrices. *sslmm*, an earlier function for computing the summary-level data, is superseded by *computeSS*.
+
+## User guide
+
+### Workflow
+
+An analysis with FLASHMM has four steps.
+
+1. **Prepare the responses.** Arrange the responses as a features-by-observations matrix $Y$, for example genes by cells, with one row per response. Count data are usually log-transformed, $\log_2(1 + \text{counts})$; *flashmm* does this when `is.counts = TRUE`.
+2. **Specify the model.** Give the fixed and random effects either as formulas (for *flashmm*) or as design matrices $X$ and $Z$ (for *lmmfit* and *lmm*). For $k$ random-effects components, $Z = [Z_1, \ldots, Z_k]$ and the argument `d` $= (q_1, \ldots, q_k)$ gives the number of columns of each $Z_i$. A list of formulas specifies several components in *flashmm*.
+3. **Fit the model** by one of the three fitting functions. The fit contains, for each response, the estimates of the fixed effects (`coef`) and variance components (`theta`), their standard errors, the t-values and p-values of the fixed effects, the log-likelihood (`logLik`), and the first derivatives of the log-likelihood (`dlogL`). Check convergence: a fit has converged when the absolute values of `dlogL` are below the tolerance `epsilon`. Exclude the responses that did not converge from further analysis.
+4. **Test hypotheses** and adjust the p-values for multiple testing across responses, for example with `p.adjust(p, method = "fdr")`.
+
+### Choosing a test
+
+| Test | Function | Input | When to use |
+| :--- | :--- | :--- | :--- |
+| t-test | *lmmtest* | Model fit | A single fixed effect or contrast |
+| Likelihood ratio | *lrtest* | Full and null model fits | Fixed effects and/or variance components |
+| Wald | *waldtest* | Full model fit with `output.FIM = TRUE` | Fixed effects and/or variance components, or their contrasts |
+| Score | *scoretest* | Null model estimates and the full design | Fixed effects and/or variance components |
+| Score | *settest* | Null model fit and the candidate predictors | Sets of predictors, or each predictor, as in GWAS |
+
+Keep these requirements in mind:
+
+* To test fixed effects with *lrtest*, fit both models by ML (`method = "ML"`). REML likelihoods are not comparable between models with different fixed effects.
+* To test variance components with *lrtest*, use the same method, REML or ML, and the same fixed-effects design for both models.
+* *waldtest* needs the Fisher information matrices, so fit the model with `output.FIM = TRUE`. Wald tests of variance components can be liberal when there are few clusters.
+* *scoretest* needs the columns of $X$ (and $Z$) ordered as [null, tested], the null model estimates in `beta` and `theta` with zeros or hypothesized values in the tested positions, and `df` equal to the number of tested parameters.
+* *settest* takes the null model fit, its designs $X_0$ and $Z$, a matrix $G$ of candidate predictors and a list of `sets` of the columns of $G$. With `sets = NULL`, each column of $G$ is tested separately.
+
+### Large data
+
+*flashmm* and *lmmfit* hold the individual-level data in memory. For very large data, compute the summary-level data with *computeSS*, which can process the responses in blocks (`nBlocks`), and fit the models with *lmm*. The summary-level data are sums over observations, so they can also be computed separately for batches of observations, for example cells stored in several files, and then added. Fitting with `output.SS = TRUE` returns the summary-level data for reuse by *lmm*, *scoretest* and *settest*.
+
+### Modeling remarks
+
+* **Fixed effects.** In scRNA-seq data, include the log library size as a fixed effect: it acts as a normalization factor and reduces p-value inflation. Add covariates, batch indicators or principal components, if needed, to adjust for unwanted variation.
+* **Random effects.** Modeling subjects (samples) as random effects accounts for the correlation of observations within a subject and the variation between subjects. Subjects are often nested within experimental conditions; modeling them as fixed effects then makes the design matrices collinear, and the model may be overfitted when there are many subjects.
+* **Negative variance components.** An estimate $\hat\theta_i \le 0$ indicates that the $i$-th random-effects component is not supported by the data, and it can be dropped. The lower bound of the variance ratios $\theta_i/\theta_0$ that keeps the covariance matrix positive definite is returned in `varRatioLB`.
 
 
-# Example
+# Single-cell differential expression analysis
 
-We use a simulated multi-sample multi-cell-type single-cell RNA-seq (scRNA-seq) dataset to illustrate how to utilize FLASHMM to perform single-cell differential expression analysis. In this example, we are interested in identifying the genes differentially expressed between two treatments (conditions) within a cell type.
+In multi-subject scRNA-seq studies, cells from the same subject are correlated, and subjects are often nested within experimental conditions. An LMM with subjects as random effects accounts for this structure. We use a simulated dataset to illustrate differential expression (DE) analysis with FLASHMM: identifying the genes whose expression differs between two treatments within a cell type. The analysis has three steps: designing the LMM, fitting it to all genes, and testing hypotheses.
 
 ## Simulating scRNA-seq data {#simulator}
 
-We simulate the multi-sample multi-cell-type scRNA-seq data by *simuRNAseq* function in FLASHMM package. The *simuRNAseq* function generates scRNA-seq data with or without a reference dataset. The reference dataset consists of count data and metadata. The count data is a genes-by-cells matrix. The metadata is a data frame containing three columns: samples (subjects), cell types (clusters), and treatments (experimental conditions), which are named as ‘sam’, ‘cls’, and ‘trt’, respectively. 
+The *simuRNAseq* function simulates multi-sample, multi-cell-type scRNA-seq data, with or without a reference dataset. A reference dataset consists of a genes-by-cells count matrix and metadata, a data frame with the samples (subjects), cell types (clusters) and treatments (experimental conditions) in columns named ‘sam’, ‘cls’ and ‘trt’.
 
-The simulated expression count is generated by the negative binomial (NB) distribution with dispersion $\phi_g$ and mean $\mu_{g,ijk}$,
+The counts are generated from the negative binomial (NB) distribution with mean $\mu_{g,ijk}$ and dispersion $\phi_g$,
 \begin{equation}\label{nbinomsimu}
-y_{g, ijk}\sim NB(\mu_{g,ijk}, \phi_g),
+y_{g, ijk}\sim NB(\mu_{g,ijk}, \phi_g), \qquad
+\log(\mu_{g,ijk}) = \log(\mu_g) + \alpha_{ijk} + \beta_{g, ij} + b_{g,k},
 \end{equation}
-$$\log(\mu_{g,ijk}) = \log(\mu_g) + \alpha_{ijk} + \beta_{g, ij} + b_{g,k},$$ 
-where $y_{g, ijk}$ be the count for gene $g$ and the cell from subject $k = 1,\ldots, n_s$ and cell type $j = 1, \ldots, n_c$ with treatment $i=1,2$. $\phi_g$ and $\mu_g$ are the dispersion and mean estimated from the reference data for gene $g$, $\alpha_{ijk}$ is a centered log-library-size for the cell $c_{ijk}$, $\beta_{g,ij}$ represents the effect of treatment $i$ specific to cell type $j$, $b_{g,k} \sim N(0, \sigma^2_b)$ is a random effect of subject variation. For the non-DE genes, $\beta_{g,1j}=\beta_{g,2j}=0$. For the DE genes, $\beta_{g,1j} = 0$ and $\beta_{g, 2j}\sim \pm Uniform(a_1, a_2)$, a uniform distribution with $a_1a_2>0$, where $a_1$ and $a_2$ are the lower and upper bounds of the DE gene effect sizes. See the Supplementary Material in @Xu2026 for details.
+where $y_{g, ijk}$ is the count of gene $g$ in a cell of cell type $j = 1, \ldots, n_c$ from subject $k = 1,\ldots, n_s$ with treatment $i=1,2$. Here $\mu_g$ and $\phi_g$ are the mean and dispersion of gene $g$ estimated from the reference data, $\alpha_{ijk}$ is the centered log library size of the cell, $\beta_{g,ij}$ is the effect of treatment $i$ in cell type $j$, and $b_{g,k} \sim N(0, \sigma^2_b)$ is the random effect of subject $k$. For non-DE genes, $\beta_{g,1j}=\beta_{g,2j}=0$. For DE genes, $\beta_{g,1j} = 0$ and $\beta_{g, 2j}\sim \pm \mathrm{Uniform}(a_1, a_2)$, where $0 < a_1 < a_2$ are the lower and upper bounds of the effect sizes. See the Supplementary Material in @Xu2026 for details.
 
-Next we simulate scRNA-seq data that contains 100 genes and 100,000 cells from 25 samples (subjects) and 10 clusters (cell types) with 2 treatments. The samples are nested in one treatment A or B. There are totally 10 DE genes specific to a cell type.
+We simulate 100 genes in 100,000 cells from 25 samples (subjects), 10 clusters (cell types) and 2 treatments. Each sample receives one treatment, A or B. Ten genes are differentially expressed, each in one cell type.
 
 ```{r Simulate dataset, echo = TRUE, message = FALSE}
-##Generate the scRNA-seq data by simuRNAseq function.
+##Generate the scRNA-seq data by the simuRNAseq function.
 set.seed(2503)
 dat <- simuRNAseq(nGenes = 100, nCells = 100000, nsam = 25, ncls = 10, ntrt = 2, nDEgenes = 10)
 
@@ -121,56 +150,50 @@ names(dat)
 dim(dat$counts)
 head(dat$metadata)
 
-##Samples are nested in one treatment A or B.
+##Samples are nested in one treatment, A or B.
 table(dat$metadata[, c("trt", "sam")])
 ```
 
-The simulated data contains 
+The simulated data contain
 
-* *counts*: a genes-by-cells matrix of expression counts
-* *metadata*: a data frame consisting of samples (sam), cell types (cls) and treatments (trt).
-* *DEgenes*: differentially expressed (DE) genes.
+* *counts*: a genes-by-cells matrix of expression counts;
+* *metadata*: a data frame of samples (sam), cell types (cls), treatments (trt) and library sizes (libsize);
+* *DEgenes*: the DE genes and the cell types in which they are differentially expressed.
 
-## DE analysis of scRNA-seq data
-
-We perform differential expression (DE) analysis of the simulated data using FLASHMM package. We are to identify the significantly differentially expressed genes between two treatments in a cell type based on the LMM. The gene expression profile is taken as log-transformed count matrix, 
+The expression of each gene is taken as the log-transformed counts,
 \begin{equation}\label{exprs}
-Y = \log(1+\text{counts}),
+Y = \log_2(1+\text{counts}),
 \end{equation}
-in which each row represents the expression profile for a gene. The analyses involve following steps: LMM design, LMM fitting, and hypothesis testing.
+a genes-by-cells matrix with one row per gene.
 
-### LMM design {#LMMdesign}
+## LMM design {#LMMdesign}
 
-LMM provides a framework to represent the single-cell gene expression profile by incorporating fixed effects, which capture systematic differences across experimental conditions, and random effects, which model the correlations within subjects and the variations between subjects. Constructing design matrices for fixed and random effects is an important step in LMM-based DE analysis. 
+The fixed effects capture systematic differences between cell types and experimental conditions. The random effects model the correlation of cells within a subject and the variation between subjects.
 
-**Fixed effects**:
-As a general linear model design, the fixed effects can be specified by either model formula or design matrix as follows
+**Fixed effects.** The fixed effects are specified by a model formula, or by the corresponding design matrix,
 \begin{equation}\label{fixedeff}
 \begin{array}{l}
-fixed = log(library.size) + covariates + cell.type + cell.type:treatment,\\
+fixed = \log(library.size) + covariates + cell.type + cell.type:treatment,\\
 X = model.matrix(fixed),
 \end{array}
 \end{equation}
-where 
+where
 
-* $library.size$, the total sum of counts across genes, is recommended including as a role of the normalization factor of the scRNA-seq counts. 
-* $covariates$, e.g., age, gender, batch effects, or principal components, can be included as fixed effects to adjust for unwanted variability, if appropriate.
-* $cell.type$ is used to adjust the cell type effect.
-* $cell.type:treatment$ represents the treatment effect in a specific cell type. 
+* $library.size$, the total count of a cell across genes, acts as a normalization factor;
+* $covariates$, such as age, sex, batch or principal components, adjust for unwanted variation, if needed;
+* $cell.type$ adjusts for differences in expression between cell types;
+* $cell.type:treatment$ represents the treatment effect in each cell type.
 
-**Random effects**:
-In multi-subject single-cell studies, cells are nested within subjects, and subjects are often nested within experimental conditions, meaning that cells from the same subject are correlated, and subjects within the same condition share common sources of variation. To account for this hierarchical structure, the mixed models treat the subjects (samples) as random effects, efficiently capturing both within-subject correlation and between-subject variability. In many scRNA-seq studies, samples are perfectly confounded with experimental conditions. In such cases, including subjects as a fixed effect may introduce collinearity. 
-
-The single-component random effects can be specified by 
+**Random effects.** Subjects are modeled as random effects,
 \begin{equation}\label{randomeff1}
 \begin{array}{l}
 random = \sim 0 + subject,\\
 Z = model.matrix(random),
 \end{array}
 \end{equation}
-with a dimension $d = ncol(Z)$. 
+with $d = ncol(Z)$ random effects. When samples are nested within conditions, modeling subjects as fixed effects instead would make them collinear with the treatment.
 
-If appropriate, for example, we also take account of the measurement locations as a random effect, we may consider the LMM with two-component random effects specified by
+Further random-effects components can be added. For example, if cells were measured at several locations within a sample, a random effect of location gives an LMM with two random-effects components,
 \begin{equation}\label{randomeff2}
 \begin{array}{l}
 randomS = \sim 0 + subject,\\
@@ -180,308 +203,531 @@ Z_2 = model.matrix(randomL),\\
 Z = [Z_1,~Z_2],
 \end{array}
 \end{equation}
-with two dimensions $d = (ncol(Z_1), ncol(Z_2))$.
+with $d = (ncol(Z_1), ncol(Z_2))$. The simulated data have no locations, so we assign them at random; their variance component should then be zero.
 
-
-```{r Expression matrix, echo = TRUE, message = FALSE, tidy = TRUE, tidy.opts = list(width.cutoff = 90)}
-
+```{r Expression matrix, echo = TRUE, message = FALSE}
 ##Gene expression matrix, Y = log2(1 + counts)
 Y <- log2(1 + dat$counts)
 
-##Since the simulated data contains no covariates other than libsize (library size) and cls (clsters or cell types), the fixed effects are specified as follows. 
+##Fixed effects: the data have no covariates other than the library size (libsize)
+##and the cell types (cls).
 fixed <- ~ 0 + log(libsize) + cls + cls:trt
 X <- model.matrix(fixed, data = dat$metadata)
 
-##The single-component random effects are specified by
+##Random effects of subjects (one component)
 randomS <- ~ 0 + as.factor(sam)
 Z1 <- model.matrix(randomS, data = dat$metadata)
 
-##Two-component random effects: Suppose the data contains different measurement locations within a sample, denoted as 'location', which are randomly generated. To account for the variability of the locations, we may use the LMM with two-component random effects described below. 
+##Random effects of locations (a second component), assigned at random
 set.seed(250801)
 dat$metadata$location <- sample(LETTERS[1:20], nrow(X), replace = TRUE)
 randomL <- ~ 0 + location
 Z2 <- model.matrix(randomL, data = dat$metadata)
-#Za <- cbind(Z, Z2) #two-component random-effects design matrix
-#da <- c(ncol(Z), ncol(Z2)) #dimension
-
 ```
 
-### LMM fitting {#LMMfit}
+## LMM fitting {#LMMfit}
 
-Given the cell-level transformed expression profile matrix $Y$, fixed-effects formula ($fixed$), random-effects formula ($random$), and the metadata ($metadata$), the LMMs can be fit by
-$$
-fit = flashmm(Y, fixed, random, metadata, is.counts = FALSE).
-$$
+The LMM can be fitted in three ways, which give identical results:
 
-With the cell-level data matrices $Y$, $X$ and $Z$, the LMMs can be fit by
+* from model formulas and the metadata,
+$$fit = flashmm(Y, fixed, random, data = metadata, is.counts = FALSE);$$
+* from the design matrices,
 $$fit = lmmfit(Y, X, Z, d = d),$$
-where $d$ is a vector of the numbers of random-effects in different components. For $K$ components of random-effects, $d = (q_1, \ldots, q_K)$, where $q_k$ is the number of columns of the design matrix $Z_k$ for the $k$-th random-effect component. 
-
-The *lmmfit* and *flashmm* functions have high memory usage. For extremely large-scale data, it is recommended to pre-compute and store the summary-level data: $XX$, $XY$, $ZX$, $ZY$, $ZZ$, and $Ynorm$, defined in \eqref{eq:sdata}, and then use the *lmm* function to fit the LMMs as follows:
+where $d = (q_1, \ldots, q_k)$ gives the number of columns $q_i$ of the design matrix $Z_i$ of each random-effects component;
+* from the summary-level data $XX$, $XY$, $ZX$, $ZY$, $ZZ$ and $Ynorm$ defined in \eqref{eq:sdata},
 $$fit = lmm(XX, XY, ZX, ZY, ZZ, Ynorm = Ynorm, n = n, d = d).$$
-The summary-level data doesn't depend on the sample size $n$. This makes *lmm* memory-efficient. By default, these functions use the restricted maximum likelihood (REML) method (method = 'REML'). To fit the LMM using maximum likelihood (ML), set method = 'ML'.
+
+*flashmm* and *lmmfit* hold the cell-level data in memory. The size of the summary-level data does not depend on the number of cells, so for very large data, compute them with *computeSS*, in blocks if needed, and fit the LMM with *lmm*. By default, the functions use REML (`method = "REML"`); set `method = "ML"` for ML.
 
 ```{r LMM fitting, echo = TRUE, message = FALSE, warning = FALSE}
-##Fit the LMM with one-component random effects.
+##LMM with one random-effects component (subjects)
+##Option 1: model formulas and cell-level data
+fit1 <- flashmm(Y, fixed, random = randomS, data = dat$metadata, is.counts = FALSE)
 
-##Option 1: Fit the LMM using model formulas based on cell-level data.
-fit1 <- flashmm(Y, fixed, random = randomS, metadata = dat$metadata, is.counts = FALSE)
-names(fit1)
+##Option 2: design matrices and cell-level data
+fit <- lmmfit(Y, X, Z = Z1, d = ncol(Z1))
+identical(fit1, fit)
 
-##Option 2: Fit the LMM using model design matrices based on cell-level data.
-fit2 <- lmmfit(Y, X, Z = Z1, d = ncol(Z1))
-identical(fit1, fit2)
-
-##Option 3: Fit the LMM based on summary-level data.
-##Step 1: computing the summary-level data
-#n <- nrow(X); XX <- t(X)%*%X; XY <- t(Y%*%X)
-#ZX <- t(Z)%*%X; ZY <- t(Y%*%Z); ZZ <- t(Z)%*%Z
-#Ynorm <- rowSums(Y*Y)
-##or computed by sslmm function:
-ss <- sslmm(X, Y, Z = Z1)
+##Option 3: summary-level data
+##Step 1: compute the summary-level data, equivalent to
+##XX <- t(X)%*%X; XY <- t(Y%*%X); ZX <- t(Z1)%*%X; ZY <- t(Y%*%Z1); ZZ <- t(Z1)%*%Z1
+##Ynorm <- rowSums(Y*Y); n <- nrow(X)
+ss <- computeSS(X, Y, Z = Z1)
 XX <- ss$XX; XY <- ss$XY
 ZX <- ss$ZX; ZY <- ss$ZY; ZZ <- ss$ZZ
 n <- ss$n; Ynorm <- ss$Ynorm
 d1 <- ncol(Z1)
 
-##Step 2: fitting the LMM using lmm function
-fit3 <- lmm(XX, XY, ZX, ZY, ZZ, Ynorm = Ynorm, n = n, d = d1)
-identical(fit2, fit3) 
+##Step 2: fit the LMM by the lmm function
+fit <- lmm(XX, XY, ZX, ZY, ZZ, Ynorm = Ynorm, n = n, d = d1)
+identical(fit1, fit)
+##or, equivalently, from the list of summary-level data
+fit <- lmm(summarydata = ss, d = d1)
+identical(fit1, fit)
 
-##Fit the LMM with two-component random effects.
-fit2 <- flashmm(Y, fixed, random = list(randomS, randomL), metadata = dat$metadata)
-fit3 <- lmmfit(Y, X, Z = cbind(Z1, Z2), d = c(ncol(Z1), ncol(Z2)))
+##LMM with two random-effects components (subjects and locations)
+fit2 <- flashmm(Y, fixed, random = list(randomS, randomL), data = dat$metadata)
+fit <- lmmfit(Y, X, Z = cbind(Z1, Z2), d = c(ncol(Z1), ncol(Z2)))
+all.equal(fit2, fit)
 
-identical(fit2, fit3)
-
+names(fit)
 ```
 
-The outputs from LMM fitting contain:
+The fitted object, such as `fit`, contains, for each gene:
 
-* estimates of LMM parameters (coefficients and variance components), standard errors of the estimates;
-* covariance matrix of the coefficients (fixed effects), and t-values and p-values for the hypothesis testing on the coefficients;
-* maximum log-likelihood, the number of iterations, and the first partial derivatives of the log likelihood.
-* Fisher information matrices (FIM) for fixed effects (FIM.beta) and variance components (FIM.theta) if output.FIM = TRUE.
+* the estimates of the fixed effects (`coef`) and variance components (`theta`), and their standard errors (`se`, `se.theta`);
+* the covariance matrices of the estimated fixed effects (`cov`), and their t-values (`t`) and p-values (`p`);
+* the maximum log-likelihood (`logLik`), the number of iterations (`niter`) and the first derivatives of the log-likelihood (`dlogL`);
+* the Fisher information matrices of the fixed effects (`FIM.beta`) and variance components (`FIM.theta`), if `output.FIM = TRUE`.
 
-
-**Convergence of LMM fitting**: The LMM fitting is considered converged if the absolute values of first partial derivatives of the log-likelihood are smaller than the given convergence tolerance (*epsilon*); otherwise, the fitting does not converge. The genes for which LMM fitting doesn't converge should be excluded in the subsequent analysis because the estimated coefficients for these genes are not reliable.
+**Convergence.** The fit of a gene has converged if the absolute values of the first derivatives of the log-likelihood are smaller than the tolerance `epsilon`. Genes whose fits did not converge should be excluded from further analysis, because their estimates are unreliable.
 
 ```{r, echo = TRUE, message = FALSE, warning = FALSE}
-##Check the genes for which LMM fitting converges.
-fit1$epsilon
-convg <- (apply(abs(fit1$dlogL), 2, max) < fit1$epsilon) 
-sum(convg) 
+##Genes whose fits converged
+fit$epsilon
+convg <- (apply(abs(fit$dlogL), 2, max) < fit$epsilon)
+sum(convg)
 ```
 
-### Hypothesis testing
+## Hypothesis testing
 
-**Testing of fixed effects using the *lmmtest* function**
+### Fixed effects
 
-Although *lmm* and *lmmfit* functions return t-values and p-values for testing the fixed effects (coefficients), we can also use *lmmtest* function to conduct statistical tests on the fixed effects and their contrasts for various comparisons between different levels.
+The fit returns the t-values and p-values of the fixed effects, and *lmmtest* computes the same tests, as well as tests of contrasts of the fixed effects.
 
 ```{r}
-##Testing coefficients (fixed effects)
+##t-tests of the fixed effects
 test <- lmmtest(fit1)
-##The t-value and p-values are identical with those provided in the LMM fit.
+##identical to the t-values and p-values in the fit
 range(test - cbind(t(fit1$coef), t(fit1$t), t(fit1$p)))
 
 fit1$coef[, 1:4]
-
-#fit1$t[, 1:4]
-#fit1$p[, 1:4]
 ```
 
-**Differentially expressed (DE) genes**: The coefficients of the interaction term cls$\ast$:trtB represent the effects of treatment B versus A in a cell type (cls$\ast$). The DE genes between two treatments in a cell type can be identified based on the false discovery rate (FDR) or family-wise error rate (Bonferroni correction). Additionally, we may exclude genes with small coefficients (effect size or log-fold change).
+**DE genes in a cell type.** The coefficient of the interaction cls$\ast$:trtB is the effect of treatment B versus A in cell type cls$\ast$. DE genes are identified by controlling the false discovery rate (FDR) or the family-wise error rate (Bonferroni correction) across genes and cell types, and genes with small effects (log-fold changes) may be excluded.
 
 ```{r, echo = TRUE, message = FALSE, warning = FALSE}
-##The DE genes specific to a cell type
-##Coefficients, t-values, and p-values for the genes specific to a cell type.
+##Coefficients, t-values and p-values of the cell-type-specific treatment effects
 index <- grep(":", rownames(fit1$coef))
 ce <- fit1$coef[index, ]
 tv <- fit1$t[index, ]
 pv <- fit1$p[index, ]
 
 out <- data.frame(
-	gene = rep(colnames(ce), nrow(ce)), 
+	gene = rep(colnames(ce), nrow(ce)),
 	cluster = rep(rownames(ce), each = ncol(ce)),
 	coef = c(t(ce)), t = c(t(tv)), p = c(t(pv)))
-
-##FDR.
 out$FDR <- p.adjust(out$p, method = "fdr")
 
-##The DE genes with FDR < 0.05 and abs(logFC) > 0.5
+##DE genes with FDR < 0.05 and abs(logFC) > 0.1
 out <- out[order(out$p), ]
 rownames(out) <- NULL
-out[(out$FDR < 0.05) & (abs(out$coef) > 0.5) , ]
+out[(out$FDR < 0.05) & (abs(out$coef) > 0.1) , ]
 
+##The simulated DE genes
+dat$DEgenes
 ```
 
-**Using contrast**:
-We can make a comparison of the treatment B versus A across cell types via the contrast that sums the treatment effects across cell types as follows.
+### Contrasts
+
+A contrast compares treatments B and A averaged over cell types:
 
 ```{r}
-##Construct the contrast.
+##Construct the contrast: the mean of the cell-type-specific treatment effects
 contrast <- cbind("BvsA" = numeric(nrow(fit1$coef)))
 index <- grep(":", rownames(fit1$coef))
 contrast[index, ] <- 1/length(index)
-length(index)
 
 ##Test the contrast.
 test <- lmmtest(fit1, contrast = contrast)
 head(test)
 ```
 
-The contrast can also be constructed by *contrast.matrix* function as follows.
+The *contrast.matrix* function constructs the same contrast from its expression in the names of the fixed effects:
+
 ```{r}
-ncls <- 10 #length(index)
+ncls <- length(index)
 sumeff <- paste0(paste0("cls", 1:ncls, ":trtB"), collapse = "+")
 sumeff <- paste0("(", sumeff, ")/", ncls)
 #sumeff
 contrast <- contrast.matrix(
-            contrast = c(BvsA = sumeff), 
+            contrast = c(BvsA = sumeff),
             model.matrix.names = rownames(fit1$coef))
 test <- lmmtest(fit1, contrast = contrast)
 head(test)
 ```
 
-**Testing of variance component in the LMM with single-component random effects**
+### Variance components
 
-Since the simulated data is generated by the LMM with single-component random effects, see [Simulating scRNA-seq data Section](#simulator), the variance component of random effects should not be zero. Next we use z-statistic \eqref{zvarcomp} to test the variance component. Note that 'fit1' is the output of fitting the LMM with single-component random effects using *lmmfit* function, see [LMM fitting Section](#LMMfit).
+**One random-effects component.** The data were simulated with random effects of subjects (see [Simulating scRNA-seq data](#simulator)), so their variance component should be positive. We test $H_0: \theta_1 \le 0$ against $H_1: \theta_1 > 0$ by the z-statistic \eqref{zvarcomp}, using `fit1`, the LMM with subjects as random effects.
 
 ```{r}
-##Using z-test for testing variance components
-i <- grep("var1", rownames(fit1$theta))  #The (first) variance component
-z <- fit1$theta[i, ]/fit1$se.theta[i, ]   #z-statistics
+##z-statistics of the variance component of subjects
+i <- grep("var1", rownames(fit1$theta))
+z <- fit1$theta[i, ]/fit1$se.theta[i, ]
 
-##One-sided z-test p-values for hypotheses:
-##H0: theta <= 0 vs H1: theta > 0
+##One-sided p-values
 p <- pnorm(z, lower.tail = FALSE)
 
-##Number of significant p-values
-sum(p < 0.05/length(p)) #Bonferroni correction
-
+##Number of genes with a significant variance component (Bonferroni correction)
+sum(p < 0.05/length(p))
 ```
 
-**Testing of variance component in the LMM with two-component random effects**
-
-As described in [LMM design Section](#LMMdesign), the LMM with two-component random effects has two variance components, the first one for random effects of subjects and the second one for random effects of measurement locations within a subject. Since the simulated data was generated by the LMM with one-component random effects (i.e., subjects), the second variance component should be zero. Next we use both z-statistic \eqref{zvarcomp} and LRT statistic \eqref{lrtvarcomp} to test the second variance component of the random effects. Note that 'fit2' is the output of fitting the LMM with two-component random effects, see [LMM fitting Section](#LMMfit).
+**Two random-effects components.** In `fit2`, the LMM with random effects of subjects and locations, the second variance component, of locations, should be zero, since the locations were assigned at random. We test it by the z-statistic \eqref{zvarcomp} and by the likelihood ratio test (LRT) \eqref{lrtvarcomp}, comparing `fit2` with `fit1`. Both models are fitted by REML with the same fixed effects, so the LRT is valid.
 
 ```{r}
-##(1) z-test for testing the second variance component
-##Z-statistics for the second variance component
-i <- grep("var2", rownames(fit2$theta)) 
-z <- fit2$theta[i, ]/fit2$se.theta[i, ] 
-##One-sided z-test p-values for hypotheses:
-##H0: theta <= 0 vs H1: theta > 0
+##(1) z-test of the second variance component
+i <- grep("var2", rownames(fit2$theta))
+z <- fit2$theta[i, ]/fit2$se.theta[i, ]
 p <- pnorm(z, lower.tail = FALSE)
 
-##number of significant p-values
+##Number of significant genes (FDR and Bonferroni correction)
 sum(p.adjust(p, method = "fdr") < 0.05)
-sum(p < 0.05/length(p)) #Bonferroni correction
+sum(p < 0.05/length(p))
 
-##(2) LRT for testing the second variance component
+##(2) LRT of the second variance component
 LRT <- 2*(fit2$logLik - fit1$logLik)
 pLRT <- pchisq(LRT, df = 1, lower.tail = FALSE)
+##the same p-values by the lrtest function
+range(pLRT - lrtest(fit2, fit1)$p.value)
 
-##number of significant p-values
+##Number of significant genes (FDR and Bonferroni correction)
 sum(p.adjust(pLRT, method = "fdr") < 0.05)
-sum(pLRT < 0.05/length(pLRT)) #Bonferroni correction
-
-##QQ-plot
-qqplot(runif(length(p)), p, xlab = "Uniform quantile", ylab = "Z-test p-value", col = "blue")
-abline(0, 1, col = "gray")
-qqplot(runif(length(pLRT)), pLRT, xlab = "Uniform quantile", ylab = "LRT p-value", col = "blue")
-abline(0, 1, col = "gray")
+sum(pLRT < 0.05/length(pLRT))
 ```
 
-### Using ML method
+Under the null hypothesis, the p-values are uniformly distributed, as the QQ-plots show:
 
-To use the maximum likelihood (ML) method to fit the LMM, set method = ‘ML’ in the *lmm*, *lmmfit*, and *flashmm* functions.
+```{r, fig.width = 7, fig.height = 3.5}
+op <- par(mfrow = c(1, 2))
+qqplot(runif(length(p)), p, xlab = "Uniform quantile", ylab = "z-test p-value", cex = 0.6)
+abline(0, 1, col = "gray")
+qqplot(runif(length(pLRT)), pLRT, xlab = "Uniform quantile", ylab = "LRT p-value", cex = 0.6)
+abline(0, 1, col = "gray")
+par(op)
+```
+
+### Joint tests across cell types
+
+The tests above examine one cell type, or one contrast, at a time. To ask whether a gene responds to the treatment in *any* cell type, we test the treatment effects of all cell types jointly, 
+$$H_0: \beta_{cls1:trtB} = \cdots = \beta_{cls10:trtB} = 0,$$
+by the score test \eqref{eq:settest} with 10 degrees of freedom. The score test needs only the fit of the null model, the model without the effects being tested, whose design $X_0$ contains the other columns of $X$. *settest* takes the null fit, the null designs $X_0$ and $Z$, the matrix $G$ of the columns to be tested and a list of sets of those columns. *scoretest* takes the full design $X = [X_0, G]$ and the null estimates, with zeros for the tested effects, and gives the same statistics.
+
+```{r settest, echo = TRUE, message = FALSE, warning = FALSE}
+##Null model: without the cell-type-specific treatment effects
+index <- grep(":", colnames(X))
+X0 <- X[, -index]
+fit0 <- lmmfit(Y, X0, Z = Z1, d = ncol(Z1))
+
+##Score test of the 10 treatment effects jointly (df = 10), for each gene
+st <- settest(fit0, Y, X0, Z = Z1, d = ncol(Z1), G = X[, index],
+              sets = list(trtB = colnames(X)[index]))
+
+##The same test by the scoretest function: columns ordered as [null, tested],
+##with zeros for the tested effects in beta
+beta <- rbind(fit0$coef, matrix(0, length(index), ncol(fit0$coef)))
+sc <- scoretest(Y, cbind(X0, X[, index]), Z = Z1, d = ncol(Z1), beta = beta,
+                theta = fit0$theta, df = length(index), type = "fixed", verbose = FALSE)
+
+range(sc$statistic - st$statistic)
+range(sc$p.value - st$p.value)
+
+##Adjust for multiple testing across genes
+st$FDR <- p.adjust(st$p.value, method = "fdr")
+st <- st[order(st$p.value), ]
+rownames(st) <- NULL
+head(st, 12)
+
+##Genes with FDR < 0.05, and the simulated DE genes
+st$feature[st$FDR < 0.05]
+dat$DEgenes$gene
+```
+
+```{r settest-summary, include = FALSE}
+sig <- st$feature[st$FDR < 0.05]
+nde <- sum(dat$DEgenes$gene %in% sig)
+nfp <- sum(!sig %in% dat$DEgenes$gene)
+##DE genes found by the tests in each cell type (FDR < 0.05, abs(logFC) > 0.1)
+sig1 <- unique(out$gene[(out$FDR < 0.05) & (abs(out$coef) > 0.1)])
+nde1 <- sum(dat$DEgenes$gene %in% sig1)
+```
+
+The joint test identified `r nde` of the `r nrow(dat$DEgenes)` simulated DE genes at FDR < 0.05, with `r nfp` other gene`r if (nfp == 1) "" else "s"`, without first choosing the cell type in which each gene responds, whereas the tests in each cell type above found `r nde1`, because the FDR correction there runs over all `r nrow(out)` gene-by-cell-type tests. Here each DE gene responds in a single cell type, and the joint test gains power from testing 10 times fewer hypotheses. In general, a joint test also gains power when a gene responds in several cell types, and loses power when a single effect is diluted among many null ones. The two approaches complement each other: the joint test finds the responsive genes, and the tests in each cell type show where they respond.
+
+## Using the ML method
+
+To fit the LMMs by ML, set `method = "ML"` in *flashmm*, *lmmfit* or *lmm*. Here we refit the LMM from the summary-level data computed above and compare the DE genes with those found by REML.
 
 ```{r LMM_ML, echo = TRUE, message = FALSE, warning = FALSE}
-##Fitting LMM using ML method
-#fit3 <- lmmfit(Y, X, Z, d = d1, method = "ML")
-fit3 <- lmm(XX, XY, ZX, ZY, ZZ, Ynorm = Ynorm, n = n, d = d1, method = "ML")
+##Fit the LMM by ML
+fitML <- lmm(XX, XY, ZX, ZY, ZZ, Ynorm = Ynorm, n = n, d = d1, method = "ML")
 
-##The DE genes specific to a cell type
-##Coefficients, t-values, and p-values
-index <- grep(":", rownames(fit3$coef))
-ce <- fit3$coef[index, ]
-tv <- fit3$t[index, ]
-pv <- fit3$p[index, ]
-out <- data.frame(
-	gene = rep(colnames(ce), nrow(ce)), 
+##Coefficients, t-values and p-values of the cell-type-specific treatment effects
+index <- grep(":", rownames(fitML$coef))
+ce <- fitML$coef[index, ]
+tv <- fitML$t[index, ]
+pv <- fitML$p[index, ]
+outML <- data.frame(
+	gene = rep(colnames(ce), nrow(ce)),
 	cluster = rep(rownames(ce), each = ncol(ce)),
 	coef = c(t(ce)), t = c(t(tv)), p = c(t(pv)))
+outML$FDR <- p.adjust(outML$p, method = "fdr")
 
-##The DE genes with FDR < 0.05 and abs(logFC) > 0.5
-out$FDR <- p.adjust(out$p, method = "fdr") #FDR
-out <- out[order(out$p), ]
-rownames(out) <- NULL
-out[(out$FDR < 0.05) & (abs(out$coef) > 0.5) , ]
+##DE genes with FDR < 0.05 and abs(logFC) > 0.1
+outML <- outML[order(outML$p), ]
+rownames(outML) <- NULL
+outML[(outML$FDR < 0.05) & (abs(outML$coef) > 0.1) , ]
+
+##Largest difference in the fixed effects estimated by REML and ML
+max(abs(fitML$coef - fit1$coef))
+##Ratio of the subject variances estimated by ML and REML
+summary(fitML$theta["var1", ] / fit1$theta["var1", ])
 ```
 
+The fixed effects, and hence the DE genes, are nearly the same by the two methods. The ML estimates of the subject variance are smaller, by a factor of about `r round(median(fitML$theta["var1", ] / fit1$theta["var1", ]), 2)`, because ML does not account for the degrees of freedom used by the fixed effects that vary between subjects, here the two treatment groups among the 25 subjects ($23/25 = 0.92$). REML corrects this bias and is the default.
 
-# Methods
 
-## LMM parameter estimation
+# Genome-wide association study
 
-@HartleyRao1967 developed the maximum likelihood (ML) method for estimating the LMM parameters (fixed effects and variance components). @PattersonThompson1971 proposed a modified maximum likelihood procedure, known as restricted maximum likelihood (REML), which partitions the data into two mutually uncorrelated parts, one being free of the fixed effects used for estimating variance components. The REML estimator is unbiased, whereas the ML estimator of variance components is generally biased. With variance components, $\theta$, estimated, the fixed effects estimated by either ML or REML are given as follows
+In a GWAS, a phenotype is tested for association with each of many genetic variants, such as single-nucleotide polymorphisms (SNPs). When the individuals are related, their phenotypes are correlated, and ignoring this correlation inflates the type I error. LMMs account for relatedness by a random effect [@Yu2006; @Kang2008; @Lippert2011; @Zhou2012; @Loh2015]. Fitting a full LMM for every variant is costly, but the score test needs only the null model, with the covariates and the random effects but no variant, which is fitted only once. Each variant is then tested by updating the summary-level data that involve it. The *settest* function computes the null-model quantities once and tests all variants, or sets of variants, together, and gives the same statistics as *scoretest* but is faster.
+
+## Simulating genotypes and a phenotype
+
+We simulate 1,000 siblings in 200 families with 5 children, genotyped at 1,000 independent SNPs. Each child inherits one allele from each parent. The phenotype depends on sex, age, five causal SNPs and a family effect shared by the siblings.
+
+```{r gwas-data}
+set.seed(2026)
+nfam <- 200; nsib <- 5; n <- nfam*nsib; M <- 1000
+maf <- runif(M, 0.05, 0.5)  #minor allele frequencies
+fam <- rep(1:nfam, each = nsib)
+##Haplotypes of the parents, and the alleles inherited by the children
+parent <- function() matrix(rbinom(nfam*M, 1, rep(maf, each = nfam)), nfam, M)
+inherit <- function(a1, a2) {
+  s <- matrix(rbinom(n*M, 1, 0.5), n, M)
+  a1[fam, ]*s + a2[fam, ]*(1 - s)
+}
+##n x M genotypes (0/1/2)
+G <- inherit(parent(), parent()) + inherit(parent(), parent()) 
+colnames(G) <- paste0("snp", 1:M)
+
+causal <- c(100, 300, 500, 700, 900)
+pheno <- data.frame(
+  family = factor(fam), 
+  sex = rbinom(n, 1, 0.5), 
+  age = round(runif(n, 20, 70)))
+pheno$y <- 0.3*pheno$sex + 0.01*pheno$age + 
+  G[, causal] %*% c(0.4, -0.35, 0.3, -0.3, 0.45) +
+  rnorm(nfam, sd = 0.7)[fam] + rnorm(n)
+```
+
+## Fitting the null model
+
+The null model contains the covariates as fixed effects and the families as random effects. The phenotype is given as a 1-by-$n$ matrix, one row per trait. We use ML so that the score test can be compared with the likelihood ratio test below.
+
+```{r gwas-null}
+Y <- t(pheno$y)
+X <- model.matrix(~ sex + age, data = pheno)
+Z <- model.matrix(~ 0 + family, data = pheno)
+d <- ncol(Z)
+
+fit0 <- lmmfit(Y, X, Z, d = d, method = "ML")
+##family (var1) and residual (var0) variances
+fit0$theta
+```
+
+## Testing single SNPs
+
+With `sets = NULL`, *settest* tests each column of $G$ separately, with one degree of freedom, by the score test \eqref{eq:settest}.
+
+```{r gwas-scan}
+scan <- settest(fit0, Y, X, Z, d = d, G = G)
+head(scan, 3)
+
+##Genomic inflation factor (close to 1 when the test is calibrated)
+median(scan$statistic[-causal]) / qchisq(0.5, df = 1)
+
+##SNPs passing the Bonferroni threshold
+scan[scan$p.value < 0.05/M, ]
+```
+
+```{r gwas-manhattan, fig.width = 7, fig.height = 4}
+plot(-log10(scan$p.value), pch = 20, cex = 0.6, col = "grey40",
+     xlab = "SNP", ylab = expression(-log[10](p)))
+points(causal, -log10(scan$p.value[causal]), pch = 19, col = "red")
+abline(h = -log10(0.05/M), lty = 2, col = "blue")
+legend("topleft", c("causal SNP", "Bonferroni threshold"), pch = c(19, NA),
+       lty = c(NA, 2), col = c("red", "blue"), cex = 0.8)
+```
+
+The same statistic is obtained from *scoretest*, by appending the SNP to the summary-level data of the null model, and the likelihood ratio and Wald tests, which fit the full model, give nearly the same p-value:
+
+```{r gwas-check}
+j <- causal[1]
+g <- G[, j]
+SS <- computeSS(cbind(X, snp = g), Y, Z)
+s <- scoretest(summarydata = SS, d = d, beta = rbind(fit0$coef, 0), theta = fit0$theta,
+               df = 1, method = "ML", type = "fixed", verbose = FALSE)
+c(settest = scan$statistic[j], scoretest = unname(s$statistic))
+
+fit1 <- lmmfit(Y, cbind(X, snp = g), Z, d = d, method = "ML", output.FIM = TRUE)
+c(score = scan$p.value[j], LRT = lrtest(fit1, fit0)$p.value,
+  Wald = waldtest(fit1, index.beta = ncol(X) + 1)$p.value)
+```
+
+## Testing sets of SNPs
+
+A gene or region may contain several variants with small effects, none of which passes the genome-wide threshold alone. Joint tests of sets of variants can detect such effects [@SKAT2011; @chen2016gmmat]. We group the SNPs into 100 sets of 10 consecutive SNPs and test each set with 10 degrees of freedom:
+
+```{r gwas-sets}
+sets <- split(colnames(G), sprintf("set%03d", rep(1:100, each = 10)))
+st <- settest(fit0, Y, X, Z, d = d, G = G, sets = sets)
+head(st, 3)
+
+##Sets passing the Bonferroni threshold
+st[st$p.value < 0.05/length(sets), ]
+##Sets that contain a causal SNP
+sprintf("set%03d", (causal - 1) %/% 10 + 1)
+```
+
+```{r gwas-sets-summary, include = FALSE}
+cset <- sprintf("set%03d", (causal - 1) %/% 10 + 1)
+sigset <- st$set[st$p.value < 0.05/length(sets)]
+ncs <- sum(cset %in% sigset)
+nfs <- sum(!sigset %in% cset)
+nsnp <- sum(scan$p.value[causal] < 0.05/M)
+```
+
+`r ncs` of the `r length(cset)` sets that contain a causal SNP pass the Bonferroni threshold, and `r nfs` other set`r if (nfs == 1) " does" else "s do"`. Here each causal SNP has a large effect on its own, so the single-SNP scan, which found `r nsnp` of the `r length(causal)` causal SNPs, is more powerful. Joint tests gain power when a set contains several variants with small effects, so the two scans complement each other.
+
+## Other designs
+
+Other relatedness structures fit the same framework. For a sample of unrelated or distantly related individuals, $Z$ can hold the standardized genotypes of a set of markers, so that $ZZ^T$ is proportional to the genomic relationship matrix [@VanRaden2008]; the cost then grows with the number of columns of $Z$. With several traits, $Y$ holds one row per trait, and *scoretest* and *settest* test each variant or set for all traits at once, as in expression quantitative trait locus (eQTL) mapping. For large genotype data, the columns of $G$ can be read and tested in blocks, since the tests of different sets are independent computations.
+
+
+# Methods and algorithms
+
+## Linear mixed-effects model
+
+The linear mixed-effects model (LMM) [@Searle2006] is
+\begin{equation}\label{eq:lmm}
+y = X\beta + Zb + \epsilon,
+\end{equation}
+where $y$ is an $n\times 1$ vector of observed responses, $X$ is an $n\times p$ design matrix of the fixed effects $\beta$, $Z$ is an $n\times q$ design matrix of the random effects $b$, and $\epsilon$ is a vector of residual errors. The random effects may consist of several components,
+$$
+Zb = Z_1 b_1 + \cdots + Z_k b_k,
+$$
+where $Z=[Z_1,\ldots,Z_k]$, $b=[b^T_1,\ldots,b^T_k]^T$, $k$ is the number of random-effects components, and $Z_i$ is the $n\times q_i$ design matrix of the $i$-th component, $i = 1, \ldots, k$, with $q = q_1 + \cdots + q_k$. The superscript $T$ denotes the transpose of a vector or matrix. We assume that
+
+1. the design matrix $X$ has full column rank, so that the fixed effects are estimable, which implies $p < n$;
+2. the random vectors $b_i$ and $\epsilon$ are independent and normally distributed,
+$$b_i \sim N(\mathbf{0}, \sigma^2_i I_{q_i})\quad\text{and}\quad\epsilon \sim N(\mathbf{0}, \sigma^2I_n),$$
+where $\mathbf{0}$ is a vector of zeros, $I_n$ is the $n\times n$ identity matrix, and the variance components $\sigma^2_i$ and $\sigma^2$ are unknown parameters.
+
+We also assume $q_i < n$. If $q_i\geq n$, principal component analysis (PCA) of $Z_i$ gives an equivalent LMM with fewer than $n$ random effects in that component. The covariance matrix of $y$ is
+$$V_{\theta} = \theta_0 I_n + \theta_1 Z_1Z_1^T + \cdots + \theta_k Z_kZ_k^T,$$
+where $\theta = (\theta_0, \theta_1,\ldots, \theta_k)$, $\theta_0 = \sigma^2$ and $\theta_i = \sigma^2_i$, $i = 1, \ldots, k$.
+
+## Summary-level data
+
+For $m$ responses with the same design, such as $m$ genes, the summary-level data are computed from the individual-level data $X$, $Y$ and $Z$ as
+\begin{equation}
+\label{eq:sdata}
+\begin{array}{l}
+XX = X^TX, ~XY = X^TY^T,\\
+ZX = Z^TX, ~ZY = Z^TY^T, ~ZZ = Z^TZ,\\
+Ynorm = [y_1y_1^T, \ldots, y_my_m^T],
+\end{array}
+\end{equation}
+where $Y = [y_1^T, \ldots, y_m^T]^T$ is the $m\times n$ matrix of responses, with row $y_j$ the observations of response $j$ (for example, the expression of gene $j$ in $n$ cells), $j=1,\ldots,m$. The summary-level data are sums over the observations, so they can be accumulated over blocks of observations. Of these, $XX$, $ZX$ and $ZZ$ are shared by all responses.
+
+The log-likelihood, its derivatives and the Fisher information depend on the data only through quadratic forms in $V_\theta^{-1}$, such as $X^TV_{\theta}^{-1}X$, $X^TV_{\theta}^{-1}y$ and $y^TV_{\theta}^{-1}y$. By the Woodbury identity,
+\begin{equation}\label{eq:woodbury}
+V_{\theta}^{-1} = \theta_0^{-1}\left(I_n - ZMZ^T\right), \qquad M = (I_q + DZ^TZ)^{-1}D,
+\end{equation}
+where $D = \mathrm{diag}(\theta_1/\theta_0\, I_{q_1}, \ldots, \theta_k/\theta_0\, I_{q_k})$. Hence, for example,
+$$
+X^TV_{\theta}^{-1}X = \theta_0^{-1}\left(XX - ZX^T M\, ZX\right),
+$$
+and all the quantities are computed from the summary-level data \eqref{eq:sdata} with $q\times q$ and $p\times p$ matrix operations. After the summary statistics are precomputed, the algorithm has a complexity of $O(m(p^3 + q^3))$ per iteration, which does not depend on the number of observations $n$. In single-cell differential expression analysis, the numbers of fixed and random effects, $p$ and $q$, are small compared with the number of cells $n$, so the algorithm is fast, scalable and memory-efficient. See the Supplementary Material in @Xu2026 for details.
+
+## Parameter estimation
+
+@HartleyRao1967 developed the maximum likelihood (ML) method for estimating the LMM parameters (fixed effects and variance components). @PattersonThompson1971 proposed a modified maximum likelihood procedure, known as restricted maximum likelihood (REML), which partitions the data into two mutually uncorrelated parts, one being free of the fixed effects used for estimating variance components. REML accounts for the degrees of freedom used by the fixed effects, whereas the ML estimates of the variance components are biased downward, especially when the number of fixed effects is large relative to the number of clusters. Given the variance components $\theta$, the ML and REML estimates of the fixed effects are
 $$
 \hat\beta = (X^TV_{\theta}^{-1}X )^{-1}X^TV_{\theta}^{-1}y,
 $$
-with covariance matrix 
-$$var(\hat\beta) = (X^TV_{\theta}^{-1}X)^{-1},$$
-where $\theta = (\theta_0, \theta_1,\ldots, \theta_K)$, $\theta_0 = \sigma^2$, $\theta_k = \sigma^2_k$, and
-$$V_{\theta} = \theta_0 I_n + \theta_1 Z_1Z_1^T + \ldots + \theta_K Z_KZ_K^T.$$
+with covariance matrix
+$$var(\hat\beta) = (X^TV_{\theta}^{-1}X)^{-1}.$$
 
-Estimating the variance components by either ML or REML is a numerical optimization problem. Various iterative methods based on log likelihood, called gradient methods, have been proposed [@Searle2006]. The gradient methods are represented by the iteration equation
+Estimating the variance components by ML or REML is a numerical optimization problem. Gradient methods [@Searle2006] iterate
 \begin{equation}\label{eq:gradient}
-\theta^{(i+1)} = \theta^{(i)} + \Gamma(\theta^{(i)})\frac{\partial l(\theta^{(i)})}{\partial\theta},
+\theta^{(\nu+1)} = \theta^{(\nu)} + \Gamma(\theta^{(\nu)})\frac{\partial l(\theta^{(\nu)})}{\partial\theta}, \qquad \nu = 0, 1, 2, \ldots,
 \end{equation}
-where $\partial l(\theta)/\partial\theta$ is the gradient of the log likelihood function, and $\Gamma(\theta)$ is a modifier matrix of the gradient direction, which can be specified by Newton–Raphson, Fisher scoring or average information. The Newton-Raphson method uses the inverse of the negative Hessian matrix (observed Fisher information) as a modifier, while the Fisher scoring method uses the inverse of Fisher information matrix (the expectation of negative Hessian matrix). The average information method uses the inverse of the average of the negative Hessian matrix and its expectation. See the Supplementary Material in @Xu2026 for details. The Fisher scoring method is more stable than others because the negative Hessian matrix may not be positive definite but its expectation is positive definite. 
+where $l(\theta)$ is the ML or REML log-likelihood, $\partial l(\theta)/\partial\theta$ is its gradient, and $\Gamma(\theta)$ is a matrix modifier that determines the direction and magnitude of the gradient update. The Newton–Raphson method uses the inverse of the negative Hessian matrix (the observed information) as the modifier; the Fisher scoring method uses the inverse of the Fisher information matrix (the expected negative Hessian); and the average information method uses the inverse of the average of these two matrices.
 
+FLASHMM uses Fisher scoring, which is more stable because the Fisher information matrix is positive definite, whereas the negative Hessian may not be. The iterations stop when the absolute values of the gradient are smaller than the tolerance *epsilon*. See the Supplementary Material in @Xu2026 for details.
+
+**Negative variance components.** The parameters $\theta_i$, $i = 1, \ldots, k$, are not constrained to be non-negative. They are only required to keep $V_\theta$ positive definite, which holds whenever $\theta_i/\theta_0 > -1/\lambda_{max}$ for all $i$, where $\lambda_{max} > 0$ is the largest eigenvalue of $Z^TZ$. This lower bound is returned as `varRatioLB`. If $\theta_i > 0$, it is the variance $\sigma_i^2$ of the $i$-th random-effects component. If $\theta_i \le 0$, the data do not support the $i$-th component, and it should not be included in the model.
 
 ## Hypothesis testing
 
-The hypotheses for testing fixed effects and variance components can be respectively defined as
+The hypotheses for a fixed effect $\beta_j$ and a variance component $\theta_i$ are
 $$
-H_{0, i}: \beta_i = 0 ~~\text{versus}~~H_{1,i}: \beta_i\ne 0,
+H_{0}: \beta_j = 0 ~~\text{versus}~~H_{1}: \beta_j\ne 0,
+\qquad
+H_{0}: \theta_i \leq 0 ~~\text{versus}~~H_{1}: \theta_i > 0.
 $$
-$$
-H_{0, k}: \theta_k \leq 0 ~~\text{versus}~~H_{1,k}: \theta_k > 0,
-$$
-where $\theta_k$, $k=1, \ldots, K$, represent the parameters of variance components $\sigma^2_k$ but are allowed to be negative. The lower boundary of the parameters, $\theta$, can be the negative value such that the variance-covariance matrix, $V_{\theta}$, remains definable (positive definite). The negative lower boundary exists and can be less than or equal to $- \sigma^2/\lambda_{max}$, where $\lambda_{max} > 0$ is the largest singular value of $ZZ^T$ or $Z^TZ$. If $\theta_k > 0$, then $\sigma_k^2 = \theta_k$ is definable and the mixed model is well-specified. Otherwise, if $\theta_k \le 0$, the mixed model is miss-specified and the $k$-th random-effect component shouldn't be included.
+Because the variance components may be negative, $\theta_i = 0$ is not on the boundary of the parameter space. The ML and REML estimates are then asymptotically normal at the null hypothesis under the usual regularity conditions, and the fixed effects and variance components can be tested by t- or z-statistics and by chi-square statistics with the usual degrees of freedom.
 
-Allowing the parameters of variance components to take negative value avoids the zero boundary at the null hypothesis for the variance components. Consequently, the asymptotic normality of the maximum likelihood estimates at the null hypothesis holds under regularity conditions, which enables us to use z-statistics or t-statistics for hypothesis testing of the fixed effects and variance components. The t-statistics for fixed effects are given by
+**t-tests and z-tests.** The t-statistic of a fixed effect is
 \begin{equation}
 \label{eq:tcoef}
-T_i = \frac{\hat\beta_i}{\sqrt{var(\hat\beta_i)}} = \frac{\hat\beta_i}{\sqrt{var(\hat\beta)_{ii}}} ~\sim ~t(n - p).
+T_j = \frac{\hat\beta_j}{\sqrt{var(\hat\beta)_{jj}}} ~\sim ~t(n - p).
 \end{equation}
-The t-statistic for a contrast, a linear combination of the estimated fixed effects, $c^T\hat\beta$, is 
+The t-statistic of a contrast, a linear combination $c^T\beta$ of the fixed effects, is
 \begin{equation}
 \label{eq:tcontrast}
 T_c = \frac{c^T\hat\beta}{\sqrt{c^Tvar(\hat\beta) c}} \sim t(n-p).
 \end{equation}
-The z-statistics for the parameters of variance components are given by
+The z-statistic of a variance component is
 \begin{equation}
 \label{zvarcomp}
-Z_{\theta_k} = \frac{\hat\theta_k}{\sqrt{[I(\hat\theta)^{-1}]_{kk}}} \sim N(0, 1),
+Z_{\theta_i} = \frac{\hat\theta_i}{\sqrt{[I(\hat\theta)^{-1}]_{ii}}} \sim N(0, 1),
 \end{equation}
-where $I(\theta)$ is the Fisher information matrix.
+where $I(\theta)$ is the Fisher information matrix of $\theta$; the test is one-sided.
 
-We can also use likelihood ratio test (LRT) statistics to test the variance components. Let $\theta_{sub}$ be the sub-vector of $\theta$ that is not equal to zero. Let $L(\hat\theta_{sub})$ and $L(\hat\theta)$ be the maximum likelihood for the sub-model and the full model, respectively. Note that $L(\hat\theta_{sub})$ and $L(\hat\theta)$ depend on $\hat\beta$ for the ML method which is suppressed for simplicity of notation. The LRT statistic,
+**Likelihood ratio test.** Let $L(\hat\psi_0)$ and $L(\hat\psi)$ be the maximized likelihoods of the null model and the full model, where $\psi = (\beta, \theta)$. The LRT statistic
 \begin{equation}\label{lrtvarcomp}
-\lambda_{LR} = 2[\log(L(\hat\theta)) - \log(L(\hat\theta_{sub}))] \sim\chi^2_r,
+\lambda_{LR} = 2[\log(L(\hat\psi)) - \log(L(\hat\psi_0))] \sim\chi^2_r,
 \end{equation}
-an asymptotic $\chi^2$ distribution, where $r$ is the number of zero variance components. The LRT requires that both sub and full models are fitted by the same method, either ML or REML, and the design matrix of fixed effects must be the same for both sub and full models when using REML method to fit the models.
+has an asymptotic $\chi^2$ distribution, where $r$ is the number of parameters set to zero under the null hypothesis. The LRT requires that both models are fitted by the same method, either ML or REML. With REML, the design matrix of fixed effects must be the same for both models, so only variance components can be tested.
 
+**Wald test.** To test $H_0: C\psi = c_0$ for an $r\times (p+k+1)$ matrix $C$ of rank $r$, the Wald statistic is
+\begin{equation}\label{waldtest}
+\lambda_{W} = (C\hat\psi - c_0)^T\left[C I(\hat\psi)^{-1}C^T\right]^{-1}(C\hat\psi - c_0) \sim \chi^2_r,
+\end{equation}
+computed from the fit of the full model only, where $I(\psi)$ is the Fisher information matrix of $\psi$.
 
-# Remarks
-  
-Building design matrices for fixed and random effects is a key step in LMM-based differential expression analysis. Including library size, a normalization factor for scRNA-seq, as a fixed effect can help reduce p-value inflation. If necessary, we can add principal components as fixed effects to further mitigate unknown technical effects.
+**Score test.** The score test uses only the fit of the null model. Let $U(\psi) = \partial l(\psi)/\partial\psi$ be the score and $I(\psi)$ the Fisher information of the full model, evaluated at the null estimates $\tilde\psi$, which are the estimates of the null model with zeros in the tested positions. The score statistic is
+\begin{equation}\label{scoretest}
+\lambda_{S} = U(\tilde\psi)^TI(\tilde\psi)^{-1}U(\tilde\psi) \sim \chi^2_r.
+\end{equation}
+Since the score of the parameters estimated under the null model is zero, only the components of the tested parameters contribute to $\lambda_S$. The LRT, Wald and score statistics are asymptotically equivalent.
 
-In differential expression analysis, modeling samples (subjects) as random effects accounts for between-sample variability and within-sample correlation. If samples have different effects on gene expression, we can also model them as fixed effects. However, this can lead to the random-effects design matrix linearly depends on the fixed-effects design matrix. In this case, the LMM cannot be fit by REML method. Moreover, this can also result in overfitting when the number of samples (subjects) is large and collinearity when the samples are nested within an experimental condition.
+**Score tests of sets of predictors.** To test a set of $s$ fixed effects $\gamma$ added to the null model, 
+$$y = X\beta + G\gamma + Z b + \epsilon,$$ 
+with $H_0: \gamma = 0$, the score and its efficient information at the null estimates are
+$$
+u_G = G^TV_{\tilde\theta}^{-1}e, \qquad W_G = G^TV_{\tilde\theta}^{-1}G - G^TV_{\tilde\theta}^{-1}X\left(X^TV_{\tilde\theta}^{-1}X\right)^{-1}X^TV_{\tilde\theta}^{-1}G,
+$$
+where $e = y - X\tilde\beta$ is the vector of residuals of the null model, and $W_G$ is the Schur complement of the information of $\beta$ in the information of $(\beta, \gamma)$. The score statistic
+\begin{equation}\label{eq:settest}
+T_G = u_G^TW_G^{-1}u_G \sim \chi^2_s
+\end{equation}
+has an asymptotic $\chi^2$ distribution with $s$ degrees of freedom, and equals the score statistic $\lambda_S$ for $\gamma$. 
+
+For a single predictor $g$, $T_g = u_g^2/v_g$ with $v_g = W_g$. By \eqref{eq:woodbury}, $u_G$ and $W_G$ are computed from the summary-level data of the null model and the cross-products $G^TG$, $G^TX$, $G^Te$ and $Z^TG$. The *settest* function computes $M$ once per response and then tests each set at a cost of $O(s^2q + sp^2 + s^3)$ after the cross-products, where $p$ is the number of columns of $X$.
+
 
 # Session info {- .smaller}
 
@@ -489,4 +735,4 @@ In differential expression analysis, modeling samples (subjects) as random effec
 sessionInfo()
 ```
 
-# References
+# References {-}
