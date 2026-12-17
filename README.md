@@ -76,8 +76,7 @@ the standard asymptotic theory: the likelihood ratio, Wald and score
 statistics have the usual chi-square null distributions, with degrees of
 freedom equal to the number of variance components tested. No chi-square
 mixtures or simulation-based reference distributions are needed, which
-makes testing variance components simpler and more efficient, especially
-when thousands of responses are tested.
+makes testing variance components simpler and more efficient.
 
 ## Functions
 
@@ -161,17 +160,8 @@ lmmtest(fit)    # t-tests of the fixed effects
 
 Besides the t-tests of `lmmtest()`, FLASHMM provides three
 likelihood-based tests. Each can jointly test fixed effects and/or
-variance components of the random effects.
-
-| Test | Function | Input | When to use |
-|:---|:---|:---|:---|
-| Likelihood ratio | `lrtest(fit, fit0)` | Full and null model fits | The usual default when both models can be fitted. |
-| Wald | `waldtest(fit, ...)` | Full model fit with `output.FIM = TRUE` | Tests any subset or linear contrast of parameters from a single fit. |
-| Score | `scoretest(Y, X, Z, ...)` or `scoretest(summarydata = SS, ...)` | Null model estimates and the full design | Only the null model is fitted. |
-| Score | `settest(fit0, Y, X0, Z, d, G, sets)` | Null model fit and the candidate predictors `G` | Tests many sets of new predictors (or each predictor) against one null model, much faster than calling `scoretest()` for each. |
-
-The three tests are asymptotically equivalent and use chi-square
-reference distributions. Keep these requirements in mind:
+variance components. The three tests are asymptotically equivalent and
+use chi-square reference distributions. Keep these requirements in mind:
 
 - **Fixed effects with `lrtest()`:** fit both models by ML
   (`method = "ML"`). REML likelihoods are not comparable between models
@@ -244,7 +234,9 @@ p-values come from the usual chi-square distribution with df = 1. See
 `?lrtest`, `?waldtest` and `?scoretest` for joint tests of fixed and
 random effects.
 
-## Application 1: single-cell differential expression
+# Examples of applications
+
+## Single-cell differential expression
 
 In single-cell RNA-seq (scRNA-seq) data, cells from the same sample are
 correlated. An LMM with a random effect per sample accounts for this,
@@ -368,13 +360,13 @@ FDR \< 0.05, and the t-tests in each cell type find three. The joint
 test also finds Gene49, which the t-tests miss after the FDR correction
 across all 200 gene-by-cell-type tests.
 
-## Application 2: genome-wide association study
+## Genome-wide association study
 
 In a GWAS, the phenotype is regressed on each genetic variant in turn,
 and related individuals make the observations correlated. A random
 effect for relatedness accounts for this. The score test suits GWAS
 well: the null model, with covariates and the random effect but no
-variant, is **fitted only once**. Each variant is then tested from the
+variant, is fitted only once. Each variant is then tested from the
 null-model quantities and a few cross-products that involve the variant.
 `settest()` computes the null-model quantities once and tests all
 variants, or sets of variants, together.

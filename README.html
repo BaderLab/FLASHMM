@@ -705,8 +705,7 @@ ratio, Wald and score statistics have the usual chi-square null
 distributions, with degrees of freedom equal to the number of variance
 components tested. No chi-square mixtures or simulation-based reference
 distributions are needed, which makes testing variance components
-simpler and more efficient, especially when thousands of responses are
-tested.</p>
+simpler and more efficient.</p>
 <h2 id="functions">Functions</h2>
 <table>
 <thead>
@@ -822,50 +821,9 @@ responses-by-observations matrix.</p>
 <h2 id="hypothesis-testing">Hypothesis testing</h2>
 <p>Besides the t-tests of <code>lmmtest()</code>, FLASHMM provides three
 likelihood-based tests. Each can jointly test fixed effects and/or
-variance components of the random effects.</p>
-<table>
-<thead>
-<tr>
-<th align="left">Test</th>
-<th align="left">Function</th>
-<th align="left">Input</th>
-<th align="left">When to use</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td align="left">Likelihood ratio</td>
-<td align="left"><code>lrtest(fit, fit0)</code></td>
-<td align="left">Full and null model fits</td>
-<td align="left">The usual default when both models can be fitted.</td>
-</tr>
-<tr>
-<td align="left">Wald</td>
-<td align="left"><code>waldtest(fit, ...)</code></td>
-<td align="left">Full model fit with <code>output.FIM = TRUE</code></td>
-<td align="left">Tests any subset or linear contrast of parameters from
-a single fit.</td>
-</tr>
-<tr>
-<td align="left">Score</td>
-<td align="left"><code>scoretest(Y, X, Z, ...)</code> or
-<code>scoretest(summarydata = SS, ...)</code></td>
-<td align="left">Null model estimates and the full design</td>
-<td align="left">Only the null model is fitted.</td>
-</tr>
-<tr>
-<td align="left">Score</td>
-<td align="left"><code>settest(fit0, Y, X0, Z, d, G, sets)</code></td>
-<td align="left">Null model fit and the candidate predictors
-<code>G</code></td>
-<td align="left">Tests many sets of new predictors (or each predictor)
-against one null model, much faster than calling
-<code>scoretest()</code> for each.</td>
-</tr>
-</tbody>
-</table>
-<p>The three tests are asymptotically equivalent and use chi-square
-reference distributions. Keep these requirements in mind:</p>
+variance components. The three tests are asymptotically equivalent and
+use chi-square reference distributions. Keep these requirements in
+mind:</p>
 <ul>
 <li><strong>Fixed effects with <code>lrtest()</code>:</strong> fit both
 models by ML (<code>method = &quot;ML&quot;</code>). REML likelihoods are not
@@ -934,8 +892,9 @@ parameter space, so these p-values come from the usual chi-square
 distribution with df = 1. See <code>?lrtest</code>,
 <code>?waldtest</code> and <code>?scoretest</code> for joint tests of
 fixed and random effects.</p>
-<h2 id="application-1-single-cell-differential-expression">Application
-1: single-cell differential expression</h2>
+<h1 id="examples-of-applications">Examples of applications</h1>
+<h2 id="single-cell-differential-expression">Single-cell differential
+expression</h2>
 <p>In single-cell RNA-seq (scRNA-seq) data, cells from the same sample
 are correlated. An LMM with a random effect per sample accounts for
 this, and FLASHMM fits it to all genes at once.</p>
@@ -1039,17 +998,16 @@ tests.</p>
 at FDR &lt; 0.05, and the t-tests in each cell type find three. The
 joint test also finds Gene49, which the t-tests miss after the FDR
 correction across all 200 gene-by-cell-type tests.</p>
-<h2 id="application-2-genome-wide-association-study">Application 2:
-genome-wide association study</h2>
+<h2 id="genome-wide-association-study">Genome-wide association
+study</h2>
 <p>In a GWAS, the phenotype is regressed on each genetic variant in
 turn, and related individuals make the observations correlated. A random
 effect for relatedness accounts for this. The score test suits GWAS
 well: the null model, with covariates and the random effect but no
-variant, is <strong>fitted only once</strong>. Each variant is then
-tested from the null-model quantities and a few cross-products that
-involve the variant. <code>settest()</code> computes the null-model
-quantities once and tests all variants, or sets of variants,
-together.</p>
+variant, is fitted only once. Each variant is then tested from the
+null-model quantities and a few cross-products that involve the variant.
+<code>settest()</code> computes the null-model quantities once and tests
+all variants, or sets of variants, together.</p>
 <p><strong>Simulate data.</strong> 1,000 siblings in 200 families are
 genotyped at 1,000 independent SNPs. The phenotype depends on sex, age,
 five causal SNPs and a shared family effect.</p>
