@@ -309,13 +309,13 @@ median(scan$statistic[-causal]) / qchisq(0.5, df = 1)
 scan[scan$p.value < 0.05/M, ]
 ```
 
-```{r gwas-manhattan, fig.height = 3.5}
+```{r gwas-manhattan, fig.height = 4}
 plot(-log10(scan$p.value), pch = 20, cex = 0.6, col = "grey40",
      xlab = "SNP", ylab = expression(-log[10](p)))
 points(causal, -log10(scan$p.value[causal]), pch = 19, col = "red")
 abline(h = -log10(0.05/M), lty = 2, col = "blue")
 legend("topleft", c("causal SNP", "Bonferroni threshold"), pch = c(19, NA),
-       lty = c(NA, 2), col = c("red", "blue"), bty = "n")
+       lty = c(NA, 2), col = c("red", "blue"), cex = 0.8)
 ```
 
 **Check against `scoretest()` and the LRT and Wald tests.** For one SNP, `scoretest()` on the summary-level data with the SNP appended gives the same statistic, and the LRT and Wald tests, which fit the full model, give nearly the same p-value:

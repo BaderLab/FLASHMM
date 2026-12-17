@@ -451,7 +451,7 @@ plot(-log10(scan$p.value), pch = 20, cex = 0.6, col = "grey40",
 points(causal, -log10(scan$p.value[causal]), pch = 19, col = "red")
 abline(h = -log10(0.05/M), lty = 2, col = "blue")
 legend("topleft", c("causal SNP", "Bonferroni threshold"), pch = c(19, NA),
-       lty = c(NA, 2), col = c("red", "blue"), bty = "n")
+       lty = c(NA, 2), col = c("red", "blue"), cex = 0.8)
 ```
 
 <img src="man/figures/README-gwas-manhattan-1.png" alt="" width="100%" />
