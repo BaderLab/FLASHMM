@@ -5,7 +5,7 @@ This is a major update of FLASHMM, from version 1.3.0 to 2.0.0.
 * New functions `lrtest()`, `waldtest()`, `scoretest()` and `settest()` give
   likelihood ratio, Wald and score tests for linear mixed-effects models, and
   `computeSS()` computes the summary-level data used to fit them.
-* Improper model fits are refitted under a constraint on the variance
+* Improper model fits may be refitted under a constraint on the variance
   components, controlled by the new argument `LBfactor`.
 * The package now covers general large-scale linear mixed-model analysis,
   including genome-wide association studies, as well as single-cell
@@ -22,13 +22,7 @@ Details are in NEWS.md.
 
 ## R CMD check results
 
-0 errors | 0 warnings | 1 note
-
-* checking HTML version of manual ... NOTE
-  Skipping checking math rendering: package 'V8' unavailable
-
-  This note comes from the local test machine, where the V8 package is not
-  installed. It is not about the package.
+0 errors | 0 warnings | 0 notes
 
 ## Reverse dependencies
 
