@@ -10,11 +10,11 @@ status](https://www.r-pkg.org/badges/version/FLASHMM)](https://CRAN.R-project.or
 <!-- badges: end -->
 
 FLASH-MM (R package **FLASHMM**) is a fast and scalable method for
-fitting and testing linear mixed-effects models (LMMs) when many
-responses share the same design [\[1\]](#references). It fits an LMM to
-every response, such as every gene in a single-cell study or every trait
-in a genetic study, and tests fixed effects and variance components with
-t, likelihood ratio, Wald and score tests.
+fitting and testing linear mixed-effects models (LMMs) with many
+responses that share the same design [\[1\]](#references). It fits an
+LMM to every response, such as every gene in a single-cell study or
+every trait in a genetic study, and tests fixed effects and variance
+components with t, likelihood ratio, Wald and score tests.
 
 FLASHMM works from **summary-level data** rather than individual-level
 data. Once the summary statistics are computed in one pass over the
@@ -52,31 +52,27 @@ components, $\sigma_1^2, \ldots, \sigma_k^2$ the variance components of
 the random effects and $\sigma_0^2$ the residual variance. The
 covariance matrix of $y$ is
 
-$$V = \sigma_1^2 Z_1 Z_1^\top + \cdots + \sigma_k^2 Z_k Z_k^\top + \sigma_0^2 I.$$
+$$V = \sigma_1^2 Z_1 Z_1^T + \cdots + \sigma_k^2 Z_k Z_k^T + \sigma_0^2 I.$$
 
-The parameters are estimated by restricted maximum likelihood (REML, the
-default) or maximum likelihood (ML) with Fisher scoring, using only the
-summary-level data
+**Summary-level data.** The parameters are estimated by restricted
+maximum likelihood (REML, the default) or maximum likelihood (ML) with
+Fisher scoring, using only the summary-level data
 
-$$X^\top X, \quad X^\top y, \quad Z^\top X, \quad Z^\top y, \quad Z^\top Z, \quad y^\top y, \quad n.$$
+$$X^T X, \quad X^T y, \quad Z^T X, \quad Z^T y, \quad Z^T Z, \quad y^T y, \quad n.$$
 
 With many responses $y_1, \ldots, y_m$ sharing the same design, such as
-genes, $X^\top X$, $Z^\top X$ and $Z^\top Z$ are computed once, and only
-$X^\top y_j$, $Z^\top y_j$ and $y_j^\top y_j$ differ between responses.
-In the R functions, the variance components $\theta_i := \sigma_i^2$,
-$i = 0, 1, \ldots, k$, are returned in `fit$theta`, with rows `var1`, …,
-`vark` for $\sigma_1^2, \ldots, \sigma_k^2$ and `var0` for the residual
-variance $\sigma_0^2$.
+genes, $X^T X$, $Z^T X$ and $Z^T Z$ are computed once, and only
+$X^T y_j$, $Z^T y_j$ and $y_j^T y_j$ differ between responses.
 
-**Variance components may be negative.** FLASHMM does not constrain
-$\theta_i = \sigma_i^2$ ($i = 1, \ldots, k$) to be non-negative; it only
-requires the covariance matrix $V$ to be positive definite. This holds
-whenever $\theta_i/\theta_0 > -1/\lambda_{\max}$ for all $i$, where
-$\lambda_{\max}$ is the largest eigenvalue of $Z^\top Z$ (the lower
-bound is returned in `fit$varRatioLB`). A zero variance component is
-therefore an interior point of the parameter space, not a boundary
-point. Hypothesis tests of $H_0: \sigma_i^2 = 0$ then follow the
-standard asymptotic theory: the likelihood ratio, Wald and score
+**Variance components may be negative.** FLASHMM does not constrain the
+parameters of variance components, $\theta_i := \sigma_i^2$,
+$i = 1, \ldots, k$, to be non-negative; it only requires the covariance
+matrix $V$ to be positive definite. This holds whenever
+$\theta_i/\theta_0 > -1/\lambda_{\max}$ for all $i$, where
+$\lambda_{\max}$ is the largest eigenvalue of $Z^T Z$. A zero variance
+component is therefore an interior point of the parameter space, not a
+boundary point. Hypothesis tests of $H_0: \sigma_i^2 = 0$ then follow
+the standard asymptotic theory: the likelihood ratio, Wald and score
 statistics have the usual chi-square null distributions, with degrees of
 freedom equal to the number of variance components tested. No chi-square
 mixtures or simulation-based reference distributions are needed, which
@@ -86,7 +82,7 @@ when thousands of responses are tested.
 ## Functions
 
 | Task | Function | Description |
-|----|----|----|
+|:---|:---|:---|
 | Model fitting | `flashmm()` | Fit LMMs from model formulas and individual-level data. |
 |  | `lmmfit()` | Fit LMMs from design matrices and individual-level data. |
 |  | `lmm()` | Fit LMMs from summary-level data. |
@@ -94,8 +90,8 @@ when thousands of responses are tested.
 |  | `lrtest()` | Likelihood ratio test of fixed effects and/or variance components. |
 |  | `waldtest()` | Wald test of fixed effects and/or variance components, including contrasts. |
 |  | `scoretest()` | Score test of fixed effects and/or variance components; needs only the null model fit. |
-|  | `settest()` | (Development version.) Joint score tests of sets of predictors added to a null model, such as SNPs in genes, or fast tests of each predictor separately. |
-| Utilities | `computeSS()` | Compute summary-level data from individual-level data, in blocks if needed. |
+|  | `settest()` | Score tests of sets of predictors added to a null model, such as SNPs in genes. |
+| Utilities | `computeSS()` | Compute summary-level data from individual-level data. |
 |  | `contrast.matrix()` | Build a contrast matrix from named comparisons. |
 |  | `simuRNAseq()` | Simulate multi-sample, multi-cell-type scRNA-seq data. |
 
@@ -164,16 +160,15 @@ lmmtest(fit)    # t-tests of the fixed effects
 ## Hypothesis testing
 
 Besides the t-tests of `lmmtest()`, FLASHMM provides three
-likelihood-based tests. Each can test **several fixed effects jointly**,
-**variance components of the random effects**, or both at once, and each
-tests all responses in one call.
+likelihood-based tests. Each can jointly test fixed effects and/or
+variance components of the random effects.
 
 | Test | Function | Input | When to use |
 |----|----|----|----|
 | Likelihood ratio | `lrtest(fit, fit0)` | Full and null model fits | The usual default when both models can be fitted. |
 | Wald | `waldtest(fit, ...)` | Full model fit with `output.FIM = TRUE` | Tests any subset or linear contrast of parameters from a single fit. |
-| Score | `scoretest(Y, X, Z, ...)` or `scoretest(summarydata = SS, ...)` | Null model estimates and the full design | Only the null model is fitted, so it is the cheapest when many candidate effects are screened, as in GWAS. |
-| Score, many sets | `settest(fit0, Y, X0, Z, d, G, sets)` | Null model fit and the candidate predictors `G` | Tests many sets of new predictors (or each predictor) against one null model, much faster than calling `scoretest()` for each. |
+| Score | `scoretest(Y, X, Z, ...)` or `scoretest(summarydata = SS, ...)` | Null model estimates and the full design | Only the null model is fitted. |
+| Score | `settest(fit0, Y, X0, Z, d, G, sets)` | Null model fit and the candidate predictors `G` | Tests many sets of new predictors (or each predictor) against one null model, much faster than calling `scoretest()` for each. |
 
 The three tests are asymptotically equivalent and use chi-square
 reference distributions. Keep these requirements in mind:
@@ -510,7 +505,7 @@ effects, so the two scans complement each other.
 
 Other relatedness structures fit the same framework. For population
 samples, $Z$ can hold standardized genotypes of a set of markers, so
-that $ZZ^\top/M$ is the genomic relationship matrix; the cost then grows
+that $ZZ^T/M$ is the genomic relationship matrix; the cost then grows
 with the number of columns of $Z$. With several traits, `Y` holds one
 row per trait, and `scoretest()` and `settest()` test each variant or
 set for all traits, as in expression QTL mapping.
