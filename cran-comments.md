@@ -22,6 +22,8 @@ Details are in NEWS.md.
 
 ## R CMD check results
 
+Duration: 1m 7.6s
+
 0 errors | 0 warnings | 0 notes
 
 ## Reverse dependencies
