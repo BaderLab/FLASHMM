@@ -16,12 +16,12 @@ LMM to every response, such as every gene in a single-cell study or
 every trait in a genetic study, and tests fixed effects and variance
 components with t, likelihood ratio, Wald and score tests.
 
-FLASHMM works from **summary-level data** rather than individual-level
-data. Once the summary statistics are computed in one pass over the
-data, the cost of fitting each response depends on the numbers of fixed
-and random effects, not on the number of observations. This keeps run
-time and memory low, and the summary statistics can be computed in
-blocks for very large datasets.
+FLASHMM works from summary-level data rather than individual-level data.
+Once the summary statistics are computed in one pass over the data, the
+cost of fitting each response depends on the numbers of fixed and random
+effects, not on the number of observations. This keeps run time and
+memory low, and the summary statistics can be computed in blocks for
+very large datasets.
 
 Typical applications include:
 
@@ -58,18 +58,18 @@ $$V = \sigma_1^2 Z_1 Z_1^T + \cdots + \sigma_k^2 Z_k Z_k^T + \sigma_0^2 I.$$
 maximum likelihood (REML, the default) or maximum likelihood (ML) with
 Fisher scoring, using only the summary-level data
 
-$$X^T X, \quad X^T y, \quad Z^T X, \quad Z^T y, \quad Z^T Z, \quad y^T y, \quad n.$$
+$$X^TX, \quad X^Ty, \quad Z^TX, \quad Z^Ty, \quad Z^TZ, \quad y^Ty, \quad n.$$
 
 With many responses $y_1, \ldots, y_m$ sharing the same design, such as
-genes, $X^T X$, $Z^T X$ and $Z^T Z$ are computed once, and only
-$X^T y_j$, $Z^T y_j$ and $y_j^T y_j$ differ between responses.
+genes, $X^TX$, $Z^TX$ and $Z^TZ$ are computed once, and only $X^Ty_j$,
+$Z^Ty_j$ and $y_j^Ty_j$ differ between responses.
 
 **Variance components may be negative.** FLASHMM does not constrain the
 parameters of variance components, $\theta_i := \sigma_i^2$,
 $i = 1, \ldots, k$, to be non-negative; it only requires the covariance
 matrix $V$ to be positive definite. This holds whenever
 $\theta_i/\theta_0 > -1/\lambda_{\max}$ for all $i$, where
-$\lambda_{\max}$ is the largest eigenvalue of $Z^T Z$. A zero variance
+$\lambda_{\max}$ is the largest eigenvalue of $Z^TZ$. A zero variance
 component is therefore an interior point of the parameter space, not a
 boundary point. Hypothesis tests of $H_0: \sigma_i^2 = 0$ then follow
 the standard asymptotic theory: the likelihood ratio, Wald and score
@@ -164,7 +164,7 @@ likelihood-based tests. Each can jointly test fixed effects and/or
 variance components of the random effects.
 
 | Test | Function | Input | When to use |
-|----|----|----|----|
+|:---|:---|:---|:---|
 | Likelihood ratio | `lrtest(fit, fit0)` | Full and null model fits | The usual default when both models can be fitted. |
 | Wald | `waldtest(fit, ...)` | Full model fit with `output.FIM = TRUE` | Tests any subset or linear contrast of parameters from a single fit. |
 | Score | `scoretest(Y, X, Z, ...)` or `scoretest(summarydata = SS, ...)` | Null model estimates and the full design | Only the null model is fitted. |
